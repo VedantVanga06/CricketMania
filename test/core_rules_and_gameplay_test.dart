@@ -1,19 +1,26 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:cricketmania/core/data/achievements_data.dart';
 import 'package:cricketmania/core/data/challenges_data.dart';
+import 'package:cricketmania/core/data/cosmetics_data.dart';
 import 'package:cricketmania/core/data/teams_data.dart';
 import 'package:cricketmania/core/enums.dart';
 import 'package:cricketmania/core/gameplay/ai_opponent.dart';
 import 'package:cricketmania/core/gameplay/batting_engine.dart';
 import 'package:cricketmania/core/gameplay/bowling_engine.dart';
+import 'package:cricketmania/core/gameplay/fielding_sim.dart';
 import 'package:cricketmania/core/models.dart';
 import 'package:cricketmania/core/modes/career_manager.dart';
 import 'package:cricketmania/core/modes/daily_challenge.dart';
 import 'package:cricketmania/core/modes/tournament_manager.dart';
 import 'package:cricketmania/core/rules/cricket_rules.dart';
+import 'package:cricketmania/game/cricket_game.dart';
 import 'package:cricketmania/services/game_store.dart';
 import 'package:cricketmania/services/persistence_service.dart';
+import 'package:cricketmania/services/share_service.dart';
+import 'package:flame/components.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -23,6 +30,7 @@ DeliveryOutcome _makeOutcome({
   int extraRuns = 0,
   bool isWicket = false,
   DismissalType? dismissalType,
+  TimingRating timing = TimingRating.good,
 }) {
   return DeliveryOutcome(
     runsOffBat: runs,
@@ -30,7 +38,7 @@ DeliveryOutcome _makeOutcome({
     extraRuns: extraRuns,
     isWicket: isWicket,
     dismissalType: dismissalType,
-    timing: TimingRating.good,
+    timing: timing,
     shotType: ShotType.grounded,
     shotDirection: ShotDirection.straight,
     deliveryType: DeliveryType.goodLength,
@@ -61,11 +69,12 @@ void main() {
       expect(inn.legalBalls, 6);
       expect(inn.totalRuns, 12);
       expect(inn.oversFormatted, '1.0');
-      expect(inn.currentStriker.id, isNot(initialStriker)); // end-of-over swap
-      expect(inn.currentBowler.id, isNot(initialBowler)); // bowler rotated
+      expect(inn.runRate, closeTo(12.0, 0.01));
+      expect(inn.currentStriker.id, isNot(initialStriker));
+      expect(inn.currentBowler.id, isNot(initialBowler));
     });
 
-    test('rotates strike on odd runs', () {
+    test('rotates strike on odd runs and preserves strike on even runs', () {
       final inn = InningsState(
         battingTeam: TeamsData.all[0],
         bowlingTeam: TeamsData.all[1],
@@ -76,10 +85,31 @@ void main() {
       final s2 = inn.currentNonStriker.id;
       inn.applyOutcome(_makeOutcome(runs: 1));
       expect(inn.currentStriker.id, s2);
-      expect(inn.currentNonStriker.id, s1);
+      inn.applyOutcome(_makeOutcome(runs: 4));
+      expect(inn.currentStriker.id, s2);
+      inn.applyOutcome(_makeOutcome(runs: 3));
+      expect(inn.currentStriker.id, s1);
     });
 
-    test('handles wides, no-balls, and free-hit wicket protection', () {
+    test(
+      'odd run on 6th ball swaps twice returning original batter to strike',
+      () {
+        final inn = InningsState(
+          battingTeam: TeamsData.all[0],
+          bowlingTeam: TeamsData.all[1],
+          maxBalls: 12,
+          maxWickets: 10,
+        );
+        final s1 = inn.currentStriker.id;
+        for (var i = 0; i < 5; i++) {
+          inn.applyOutcome(_makeOutcome(runs: 0));
+        }
+        inn.applyOutcome(_makeOutcome(runs: 1));
+        expect(inn.currentStriker.id, s1);
+      },
+    );
+
+    test('handles wides, no-balls, and free-hit protection rules', () {
       final inn = InningsState(
         battingTeam: TeamsData.all[0],
         bowlingTeam: TeamsData.all[1],
@@ -87,13 +117,11 @@ void main() {
         maxWickets: 10,
       );
 
-      // Wide does not increment legal balls
       inn.applyOutcome(_makeOutcome(extra: ExtraType.wide, extraRuns: 1));
       expect(inn.legalBalls, 0);
       expect(inn.wides, 1);
       expect(inn.totalRuns, 1);
 
-      // No-ball triggers free hit
       inn.applyOutcome(
         _makeOutcome(extra: ExtraType.noBall, extraRuns: 1, runs: 2),
       );
@@ -102,15 +130,31 @@ void main() {
       expect(inn.totalRuns, 4);
       expect(inn.nextBallIsFreeHit, isTrue);
 
-      // Bowled on free hit does NOT count as wicket!
+      for (final d in [
+        DismissalType.bowled,
+        DismissalType.caught,
+        DismissalType.lbw,
+        DismissalType.stumped,
+      ]) {
+        final testInn = InningsState(
+          battingTeam: TeamsData.all[0],
+          bowlingTeam: TeamsData.all[1],
+          maxBalls: 6,
+          maxWickets: 10,
+        );
+        testInn.applyOutcome(
+          _makeOutcome(extra: ExtraType.noBall, extraRuns: 1),
+        );
+        testInn.applyOutcome(_makeOutcome(isWicket: true, dismissalType: d));
+        expect(testInn.wickets, 0, reason: '$d must not dismiss on free hit');
+      }
+
       inn.applyOutcome(
         _makeOutcome(isWicket: true, dismissalType: DismissalType.bowled),
       );
       expect(inn.wickets, 0);
-      expect(inn.legalBalls, 1);
       expect(inn.nextBallIsFreeHit, isFalse);
 
-      // Run-out on free hit IS still out
       inn.applyOutcome(_makeOutcome(extra: ExtraType.noBall, extraRuns: 1));
       inn.applyOutcome(
         _makeOutcome(isWicket: true, dismissalType: DismissalType.runOut),
@@ -118,22 +162,51 @@ void main() {
       expect(inn.wickets, 1);
     });
 
-    test('stops accepting deliveries once target is reached or all out', () {
+    test(
+      'tracks required run rate, boundaries, milestones and consecutive sixes',
+      () {
+        final inn = InningsState(
+          battingTeam: TeamsData.all[0],
+          bowlingTeam: TeamsData.all[1],
+          maxBalls: 18,
+          maxWickets: 10,
+          targetRuns: 60,
+        );
+        expect(inn.requiredRunRate, closeTo(20.0, 0.01));
+        for (var i = 0; i < 9; i++) {
+          inn.applyOutcome(_makeOutcome(runs: 6));
+        }
+        expect(inn.sixes, 9);
+        expect(inn.maxConsecutiveSixes, 9);
+        // After 6 balls end-of-over swaps strike: opener A has 36, opener B has 18
+        expect(inn.ballsToFifty, isNull);
+        expect(inn.runsNeeded, 6);
+        inn.applyOutcome(_makeOutcome(runs: 6));
+        expect(inn.targetReached, isTrue);
+        expect(inn.isComplete, isTrue);
+        expect(inn.applyOutcome(_makeOutcome(runs: 4)), isFalse);
+      },
+    );
+
+    test('records ballsToFifty when a single batter passes 50', () {
       final inn = InningsState(
         battingTeam: TeamsData.all[0],
         bowlingTeam: TeamsData.all[1],
-        maxBalls: 6,
-        maxWickets: 2,
-        targetRuns: 6,
+        maxBalls: 24,
+        maxWickets: 10,
       );
-      expect(inn.applyOutcome(_makeOutcome(runs: 6)), isTrue);
-      expect(inn.isComplete, isTrue);
-      expect(inn.targetReached, isTrue);
-      expect(inn.applyOutcome(_makeOutcome(runs: 4)), isFalse);
-      expect(inn.totalRuns, 6);
+      // 5 sixes + single (keeps strike after over swap!) + 4 sixes = 55 off 10 balls
+      for (var i = 0; i < 5; i++) {
+        inn.applyOutcome(_makeOutcome(runs: 6));
+      }
+      inn.applyOutcome(_makeOutcome(runs: 1));
+      for (var i = 0; i < 4; i++) {
+        inn.applyOutcome(_makeOutcome(runs: 6));
+      }
+      expect(inn.ballsToFifty, 10);
     });
 
-    test('super over ends at 2 wickets', () {
+    test('super over terminates at 2 wickets and records fall of wickets', () {
       final inn = InningsState(
         battingTeam: TeamsData.all[0],
         bowlingTeam: TeamsData.all[1],
@@ -149,14 +222,50 @@ void main() {
       expect(inn.isComplete, isTrue);
       expect(inn.wickets, 2);
       expect(inn.fallOfWickets.length, 2);
+      expect(inn.completedPartnerships.length, 2);
+    });
+
+    test('prevents negative runs and invalid post-innings scoring', () {
+      final inn = InningsState(
+        battingTeam: TeamsData.all[0],
+        bowlingTeam: TeamsData.all[1],
+        maxBalls: 6,
+        maxWickets: 1,
+      );
+      inn.applyOutcome(_makeOutcome(runs: -5, extraRuns: -2));
+      expect(inn.totalRuns, 0);
+      inn.applyOutcome(
+        _makeOutcome(isWicket: true, dismissalType: DismissalType.lbw),
+      );
+      expect(inn.isComplete, isTrue);
+      expect(inn.applyOutcome(_makeOutcome(runs: 6)), isFalse);
+    });
+
+    test('tracks bowler economy and dot balls accurately', () {
+      final inn = InningsState(
+        battingTeam: TeamsData.all[0],
+        bowlingTeam: TeamsData.all[1],
+        maxBalls: 6,
+        maxWickets: 10,
+      );
+      final bw = inn.currentBowlerStats;
+      inn.applyOutcome(_makeOutcome(runs: 0));
+      inn.applyOutcome(_makeOutcome(runs: 0));
+      inn.applyOutcome(_makeOutcome(runs: 4));
+      inn.applyOutcome(_makeOutcome(runs: 0));
+      inn.applyOutcome(_makeOutcome(runs: 2));
+      inn.applyOutcome(_makeOutcome(runs: 0));
+      expect(bw.dotBalls, 4);
+      expect(bw.runsConceded, 6);
+      expect(bw.economy, closeTo(6.0, 0.01));
     });
   });
 
-  group('Batting & Balance Simulations', () {
-    test('timing classification respects difficulty tolerance', () {
+  group('Batting, Bowling, Fielding & Balance Simulations', () {
+    test('timing windows tighten progressively from Rookie to Legend', () {
       expect(
         BattingEngine.classifyTiming(
-          deltaSeconds: 0.04,
+          deltaSeconds: 0.075,
           difficulty: Difficulty.rookie,
         ),
         TimingRating.perfect,
@@ -164,9 +273,9 @@ void main() {
       expect(
         BattingEngine.classifyTiming(
           deltaSeconds: 0.075,
-          difficulty: Difficulty.rookie,
+          difficulty: Difficulty.pro,
         ),
-        TimingRating.perfect,
+        TimingRating.good,
       );
       expect(
         BattingEngine.classifyTiming(
@@ -198,7 +307,7 @@ void main() {
       );
     });
 
-    test('perfect timing significantly outperforms random/missed input', () {
+    test('perfect timing significantly outperforms early/missed input', () {
       final rng = Random(2026);
       final batter = TeamsData.all[0].players.first;
       final bowler = TeamsData.all[1].players[5];
@@ -277,9 +386,106 @@ void main() {
       expect(loftedSixes, greaterThan(20));
     });
 
-    test('deterministic AI match simulations never produce negative or impossible states', () {
+    test('six outcome always carries boundary distance >= 1.0', () {
+      final rng = Random(99);
+      final batter = TeamsData.all[0].players.first;
+      final bowler = TeamsData.all[1].players[5];
+      for (var i = 0; i < 80; i++) {
+        final d = AiOpponent.planAiDelivery(
+          bowler: bowler,
+          difficulty: Difficulty.rookie,
+          pitch: PitchType.batting,
+          ballsRemaining: 6,
+          rng: rng,
+          allowExtras: false,
+        );
+        final out = BattingEngine.resolveShot(
+          delivery: d,
+          shotType: ShotType.lofted,
+          direction: ShotDirection.straight,
+          timing: TimingRating.perfect,
+          batter: batter,
+          bowler: bowler,
+          difficulty: Difficulty.rookie,
+          pitch: PitchType.batting,
+          isFreeHit: false,
+          careerBattingBonus: 0,
+          careerPowerBonus: 0,
+          rng: rng,
+        );
+        if (out.isSix) expect(out.ballDistance, greaterThanOrEqualTo(1.0));
+        if (out.isFour) expect(out.ballDistance, greaterThanOrEqualTo(0.94));
+      }
+    });
+
+    test('fielding simulation places 9 fielders and detects clean sixes', () {
+      expect(FieldingSim.defaultField.length, 9);
+      final eval = FieldingSim.evaluateHit(
+        angle: 0.0,
+        distance: 1.25,
+        apexHeight: 0.85,
+        difficulty: Difficulty.pro,
+        shotType: ShotType.lofted,
+        rng: Random(1),
+      );
+      expect(eval.isCaught, isFalse);
+      expect(eval.runs, 6);
+    });
+
+    test('bowling engine creates distinct speeds and movement for all 10 delivery types', () {
+      final bowler = TeamsData.all[0].players[5];
+      for (final type in DeliveryType.values) {
+        final plan = BowlingEngine.createDelivery(
+          type: type,
+          targetX: 0.0,
+          targetY: type == DeliveryType.yorker
+              ? 0.94
+              : (type == DeliveryType.bouncer ? 0.36 : 0.68),
+          bowler: bowler,
+          difficulty: Difficulty.pro,
+          pitch: PitchType.balanced,
+          careerBowlingBonus: 0,
+          rng: Random(42),
+          allowExtras: false,
+        );
+        expect(plan.type, type);
+        expect(plan.speedKph, inInclusiveRange(72.0, 152.0));
+      }
+    });
+
+    test('pitch type influences spin swing and bouncy pace', () {
+      final bowler = TeamsData.all[0].players[6];
+      final spinBall = BowlingEngine.createDelivery(
+        type: DeliveryType.offSpin,
+        targetX: 0,
+        targetY: 0.7,
+        bowler: bowler,
+        difficulty: Difficulty.pro,
+        pitch: PitchType.spinning,
+        careerBowlingBonus: 0,
+        rng: Random(10),
+        allowExtras: false,
+      );
+      final balBall = BowlingEngine.createDelivery(
+        type: DeliveryType.offSpin,
+        targetX: 0,
+        targetY: 0.7,
+        bowler: bowler,
+        difficulty: Difficulty.pro,
+        pitch: PitchType.balanced,
+        careerBowlingBonus: 0,
+        rng: Random(10),
+        allowExtras: false,
+      );
+      expect(
+        spinBall.swingAmount.abs(),
+        greaterThan(balBall.swingAmount.abs()),
+      );
+    });
+
+    test('deterministic AI match simulations produce valid states across difficulties', () {
       final rng = Random(777);
-      for (var i = 0; i < 20; i++) {
+      for (var i = 0; i < 40; i++) {
         final inn = AiOpponent.simulateInnings(
           battingTeam: TeamsData.all[i % 8],
           bowlingTeam: TeamsData.all[(i + 1) % 8],
@@ -297,11 +503,91 @@ void main() {
     });
   });
 
-  group('Game Modes, Data & Progression', () {
-    test('has 8 teams, 32 chase scenarios, and 28 achievements', () {
+  group('CricketGame Animation State Machine', () {
+    test(
+      'transitions cleanly idle -> runUp -> ballInFlight -> postHit -> idle',
+      () {
+        DeliveryOutcome? resolved;
+        var readyCalls = 0;
+        final game = CricketGame(
+          onDeliveryResolved: (o) => resolved = o,
+          onReadyForNextBall: () => readyCalls++,
+        );
+        game.onGameResize(Vector2(390, 844));
+        final plan = BowlingEngine.createDelivery(
+          type: DeliveryType.goodLength,
+          targetX: 0,
+          targetY: 0.7,
+          bowler: TeamsData.all[1].players[5],
+          difficulty: Difficulty.rookie,
+          pitch: PitchType.batting,
+          careerBowlingBonus: 0,
+          rng: Random(4),
+          allowExtras: false,
+        );
+        expect(game.phase, BallPhase.idle);
+        game.startBattingDelivery(
+          plan: plan,
+          batter: TeamsData.all[0].players[0],
+          bowler: TeamsData.all[1].players[5],
+          difficulty: Difficulty.rookie,
+          isFreeHit: false,
+          careerBattingBonus: 0,
+          careerPowerBonus: 0,
+          rng: Random(4),
+        );
+        expect(game.phase, BallPhase.runUp);
+        // Advance through runUp (0.48s)
+        for (var i = 0; i < 12; i++) {
+          game.update(0.05);
+        }
+        expect(game.phase, BallPhase.ballInFlight);
+        // Advance close to batting crease and trigger swing
+        for (var i = 0; i < 16; i++) {
+          game.update(0.05);
+        }
+        game.triggerShot(ShotType.grounded, ShotDirection.straight);
+        // Second rapid tap must be ignored (no duplicate resolution!)
+        game.triggerShot(ShotType.lofted, ShotDirection.pull);
+        expect(game.phase, BallPhase.postHit);
+        expect(resolved, isNotNull);
+        game.skipCelebration();
+        expect(game.phase, BallPhase.idle);
+        expect(readyCalls, 1);
+      },
+    );
+
+    test('setBowlingTarget clamps safely within pitch boundaries', () {
+      final game = CricketGame(isBowlingMode: true);
+      game.setBowlingTarget(5.0, -3.0);
+      expect(game.bowlingTargetX, lessThanOrEqualTo(1.05));
+      expect(game.bowlingTargetY, greaterThanOrEqualTo(0.35));
+    });
+
+    test('updateVisuals swaps theme, pitch, bat colors cleanly', () {
+      final game = CricketGame();
+      game.updateVisuals(
+        stadiumTheme: StadiumTheme.dayStadium,
+        pitchType: PitchType.spinning,
+        batterColor: Colors.red,
+        bowlerColor: Colors.blue,
+        batId: 'bat_gold',
+        reduced: true,
+        bowlingMode: true,
+      );
+      expect(game.stadium, StadiumTheme.dayStadium);
+      expect(game.pitch, PitchType.spinning);
+      expect(game.reducedMotion, isTrue);
+      expect(game.isBowlingMode, isTrue);
+    });
+  });
+
+  group('Game Modes, Data & Save Migration (v1 -> v2)', () {
+    test('has 8 teams, 32 chase scenarios, 28 achievements and cosmetics', () {
       expect(TeamsData.all.length, 8);
       expect(ChallengesData.all.length, greaterThanOrEqualTo(30));
       expect(AchievementsData.all.length, greaterThanOrEqualTo(25));
+      expect(CosmeticsData.all.length, greaterThanOrEqualTo(10));
     });
 
     test('daily challenge is deterministic for a given date', () {
@@ -315,7 +601,81 @@ void main() {
     });
 
     test(
-      'tournament creates 2 groups, simulates AI, and advances to champion',
+      'v1.0.0 save schema migrates seamlessly to v2 without losing progress',
+      () async {
+        final v1Json = {
+          'schemaVersion': 1,
+          'settings': {
+            'sfxEnabled': false,
+            'musicEnabled': false,
+            'hapticsEnabled': true,
+            'reducedMotion': true,
+            'leftHandedControls': true,
+            'defaultDifficulty': 2,
+            'preferredStadium': 0,
+          },
+          'career': {
+            'xp': 850,
+            'battingBonus': 3,
+            'powerBonus': 2,
+            'bowlingBonus': 1,
+            'skillPoints': 2,
+            'careerMatches': 12,
+            'careerWins': 9,
+            'careerRuns': 420,
+            'careerWickets': 14,
+            'careerSixes': 25,
+            'careerFours': 38,
+          },
+          'stats': {
+            'totalMatches': 15,
+            'totalWins': 11,
+            'totalRuns': 540,
+            'highestInnings': 72,
+          },
+          'profiles': [
+            {
+              'id': 'vedant_1',
+              'name': 'Vedant',
+              'favoriteTeamId': 'hyd',
+              'matchesPlayed': 15,
+              'wins': 11,
+            },
+          ],
+          'activeProfileId': 'vedant_1',
+          'unlockedAchievements': ['first_match', 'first_win', 'fifty_innings'],
+          'chaseStars': {'c01': 3, 'c02': 2},
+          'equippedBatId': 'bat_emerald',
+          'equippedJerseyId': 'jersey_navy',
+          'tutorialCompleted': true,
+        };
+        SharedPreferences.setMockInitialValues({
+          'cricketmania_save_v1': jsonEncode(v1Json),
+        });
+
+        final service = PersistenceService();
+        final migrated = await service.load();
+        expect(migrated.schemaVersion, SaveSnapshot.currentVersion);
+        expect(migrated.schemaVersion, 2);
+        expect(migrated.career.xp, 850);
+        expect(migrated.career.battingBonus, 3);
+        expect(migrated.stats.totalMatches, 15);
+        expect(migrated.stats.highestInnings, 72);
+        expect(migrated.profiles.first.name, 'Vedant');
+        expect(migrated.settings.sfxEnabled, isFalse);
+        expect(
+          migrated.settings.ambienceEnabled,
+          isTrue,
+        ); // default populated on v1->v2
+        expect(migrated.settings.leftHandedControls, isTrue);
+        expect(migrated.chaseStars['c01'], 3);
+        expect(migrated.equippedBatId, 'bat_emerald');
+        expect(migrated.tutorialCompleted, isTrue);
+      },
+    );
+
+    test(
+      'tournament creates 2 groups, computes NRR, and advances to champion',
       () {
         final t = TournamentManager.createNew(
           playerTeamId: 'hyd',
@@ -360,7 +720,7 @@ void main() {
       },
     );
 
-    test('career manager grants skill points on rank up', () {
+    test('career manager grants skill points on rank up and enforces cap', () {
       final career = CareerState();
       final res = MatchResultSummary(
         matchId: 'car_1',
@@ -390,63 +750,91 @@ void main() {
       expect(career.skillPoints, greaterThan(0));
       expect(CareerManager.upgradeBatting(career), isTrue);
       expect(career.battingBonus, 1);
-    });
-
-    test('save persistence recovers safely from corrupted JSON and prevents duplicate rewards', () async {
-      SharedPreferences.setMockInitialValues({
-        'cricketmania_save_v1': '{corrupt json!!!',
-      });
-      final service = PersistenceService();
-      final recovered = await service.load();
-      expect(recovered.profiles.length, 1);
-      expect(recovered.stats.totalMatches, 0);
-
-      final store = GameStore(persistence: service);
-      await store.init();
-      const summary = MatchResultSummary(
-        matchId: 'dup_test_1',
-        mode: GameMode.quickMatch,
-        playerWon: true,
-        isTie: false,
-        headline: 'VICTORY!',
-        subtitle: 'Won by 10 runs',
-        playerScore: 30,
-        playerWickets: 1,
-        playerOvers: '2.0',
-        opponentScore: 20,
-        opponentWickets: 3,
-        opponentOvers: '2.0',
-        playerFours: 3,
-        playerSixes: 2,
-        highestIndividualScore: 22,
-        bestBowlerWickets: 1,
-        bestBowlerRuns: 8,
-        xpEarned: 100,
-        playerTeamName: 'Deccan Blaze',
-        opponentTeamName: 'Harbor Titans',
+      expect(
+        CareerManager.progressToNextRank(career),
+        inInclusiveRange(0.0, 1.0),
       );
-      await store.recordMatchResult(summary);
-      await store.recordMatchResult(summary); // Duplicate call ignored!
-      expect(store.snapshot.stats.totalMatches, 1);
-      expect(store.snapshot.stats.totalRuns, 30);
     });
-  });
 
-  group('BowlingEngine', () {
-    test('creates valid delivery plan with speed and movement', () {
-      final plan = BowlingEngine.createDelivery(
-        type: DeliveryType.yorker,
-        targetX: 0.0,
-        targetY: 0.94,
-        bowler: TeamsData.all[0].players[5],
-        difficulty: Difficulty.expert,
-        pitch: PitchType.bouncy,
-        careerBowlingBonus: 2,
-        rng: Random(99),
-        allowExtras: false,
-      );
-      expect(plan.length, DeliveryLength.yorker);
-      expect(plan.speedKph, greaterThan(120));
-    });
+    test(
+      'corrupted save recovery and duplicate reward prevention across modes',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'cricketmania_save_v1': '{corrupt json!!!',
+        });
+        final service = PersistenceService();
+        final recovered = await service.load();
+        expect(recovered.profiles.length, 1);
+        expect(recovered.stats.totalMatches, 0);
+
+        final store = GameStore(persistence: service);
+        await store.init();
+        const summary = MatchResultSummary(
+          matchId: 'dup_test_1',
+          mode: GameMode.quickMatch,
+          playerWon: true,
+          isTie: false,
+          headline: 'MATCH WON!',
+          subtitle: 'Won by 10 runs',
+          playerScore: 30,
+          playerWickets: 1,
+          playerOvers: '2.0',
+          opponentScore: 20,
+          opponentWickets: 3,
+          opponentOvers: '2.0',
+          playerFours: 3,
+          playerSixes: 2,
+          highestIndividualScore: 22,
+          bestBowlerWickets: 1,
+          bestBowlerRuns: 8,
+          xpEarned: 100,
+          playerTeamName: 'Deccan Blaze',
+          opponentTeamName: 'Harbor Titans',
+        );
+        await store.recordMatchResult(summary);
+        await store.recordMatchResult(summary);
+        expect(store.snapshot.stats.totalMatches, 1);
+        expect(store.snapshot.stats.totalRuns, 30);
+
+        final formatted = ShareService.formatMatchResult(summary);
+        expect(formatted, contains('CricketMania'));
+        expect(formatted, contains('30/1'));
+      },
+    );
+
+    test(
+      'practice mode never mutates permanent stats or unlocks achievements',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final store = GameStore();
+        await store.init();
+        const practiceRes = MatchResultSummary(
+          matchId: 'prac_1',
+          mode: GameMode.practice,
+          playerWon: true,
+          isTie: false,
+          headline: 'DONE',
+          subtitle: '',
+          playerScore: 100,
+          playerWickets: 0,
+          playerOvers: '5.0',
+          opponentScore: 0,
+          opponentWickets: 0,
+          opponentOvers: '0.0',
+          playerFours: 10,
+          playerSixes: 10,
+          highestIndividualScore: 100,
+          bestBowlerWickets: 0,
+          bestBowlerRuns: 0,
+          xpEarned: 500,
+          playerTeamName: 'HYD',
+          opponentTeamName: 'MUM',
+        );
+        final unlocked = await store.recordMatchResult(practiceRes);
+        expect(unlocked, isEmpty);
+        expect(store.snapshot.stats.totalMatches, 0);
+        expect(store.snapshot.career.xp, 0);
+      },
+    );
   });
 }

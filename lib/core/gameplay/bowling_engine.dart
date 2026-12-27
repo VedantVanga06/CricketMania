@@ -40,7 +40,9 @@ class BowlingEngine {
     );
 
     var swing = _baseSwingForType(type);
-    if (pitch == PitchType.spinning && type.isSpin) swing *= 1.45;
+    if (pitch == PitchType.spinning && type.isSpin) {
+      swing *= 1.45;
+    }
     if (pitch == PitchType.bouncy && !type.isSpin) swing *= 1.22;
 
     final length = _classifyLength(actualY, type);
@@ -87,8 +89,9 @@ class BowlingEngine {
 
   static DeliveryLength _classifyLength(double y, DeliveryType type) {
     if (type == DeliveryType.yorker || y >= 0.89) return DeliveryLength.yorker;
-    if (type == DeliveryType.bouncer || y <= 0.44)
+    if (type == DeliveryType.bouncer || y <= 0.44) {
       return DeliveryLength.bouncer;
+    }
     if (y >= 0.76) return DeliveryLength.full;
     if (y >= 0.56) return DeliveryLength.goodLength;
     return DeliveryLength.short;

@@ -106,8 +106,9 @@ class TournamentManager {
   static void simulatePendingAiFixtures(TournamentState state, Random rng) {
     for (final f in state.fixtures) {
       if (f.played) continue;
-      if (f.teamAId == state.playerTeamId || f.teamBId == state.playerTeamId)
+      if (f.teamAId == state.playerTeamId || f.teamBId == state.playerTeamId) {
         continue;
+      }
       _simulateFixture(f, state.overs, state.difficulty, rng);
     }
     advanceStageIfReady(state, rng);

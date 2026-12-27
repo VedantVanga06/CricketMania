@@ -6,6 +6,7 @@ import '../core/modes/daily_challenge.dart';
 import '../services/game_store.dart';
 import '../services/share_service.dart';
 import '../widgets/cm_widgets.dart';
+import '../widgets/sport_art.dart';
 import 'gameplay_screen.dart';
 
 class DailyChallengeScreen extends StatelessWidget {
@@ -23,111 +24,163 @@ class DailyChallengeScreen extends StatelessWidget {
         final record = store.snapshot.dailyHistory[key];
 
         return Scaffold(
-          appBar: AppBar(title: const Text('Daily Challenge')),
+          backgroundColor: CMTheme.bg,
+          appBar: AppBar(
+            title: Text(
+              'DAILY CHALLENGE',
+              style: CMTheme.displayStyle(size: 20),
+            ),
+          ),
           body: SafeArea(
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: CMTheme.gold.withValues(alpha: 0.55),
+                        width: 1.5,
+                      ),
+                    ),
+                    child: Stack(
                       children: [
-                        const Icon(
-                          Icons.calendar_today,
-                          color: CMTheme.green,
-                          size: 46,
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          key,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: CMTheme.green,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.1,
+                        Positioned.fill(
+                          child: Image.asset(
+                            'assets/images/banner_daily.jpg',
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) =>
+                                Container(color: CMTheme.surface),
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Chase ${config.presetTarget} off ${config.presetBalls} Balls',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.w900,
+                        Positioned.fill(
+                          child: Container(
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [Color(0xB8070D19), Color(0xEE070D19)],
+                              ),
+                            ),
                           ),
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          '${config.playerTeam.name} vs ${config.opponentTeam.name} • ${config.difficulty.label} • ${config.pitch.label}',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: CMTheme.textMuted,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: StatPill(
-                                label: 'WKTS',
-                                value: '${config.maxWickets}',
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: StatPill(
-                                label: 'BEST',
-                                value: '${record?.bestScore ?? 0}',
-                                color: CMTheme.gold,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: StatPill(
-                                label: 'STATUS',
-                                value: (record?.completed ?? false)
-                                    ? 'DONE'
-                                    : 'OPEN',
-                                color: (record?.completed ?? false)
-                                    ? CMTheme.green
-                                    : CMTheme.orange,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 18),
-                        SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton.icon(
-                            icon: const Icon(Icons.play_arrow),
-                            label: const Text('PLAY TODAY\'S CHALLENGE'),
-                            onPressed: () {
-                              store.audio.tap();
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => GameplayScreen(
-                                    store: store,
-                                    config: config,
-                                  ),
+                        Padding(
+                          padding: const EdgeInsets.all(18),
+                          child: Column(
+                            children: [
+                              Text(
+                                key,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: CMTheme.gold,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1.4,
                                 ),
-                              );
-                            },
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            icon: const Icon(Icons.share),
-                            label: const Text('SHARE CHALLENGE'),
-                            onPressed: () => ShareService.shareDailyChallenge(
-                              key,
-                              config.presetTarget ?? 0,
-                              record?.bestScore ?? 0,
-                            ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'CHASE ${config.presetTarget} IN ${config.presetBalls} BALLS',
+                                textAlign: TextAlign.center,
+                                style: CMTheme.displayStyle(size: 24),
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  TeamCrest(team: config.playerTeam, size: 40),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                    ),
+                                    child: Text(
+                                      'VS',
+                                      style: CMTheme.displayStyle(
+                                        size: 16,
+                                        color: CMTheme.orange,
+                                      ),
+                                    ),
+                                  ),
+                                  TeamCrest(
+                                    team: config.opponentTeam,
+                                    size: 40,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                '${config.difficulty.label} • ${config.pitch.label} • ${config.stadium.label}',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: CMTheme.textMuted,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: StatPill(
+                                      label: 'WKTS',
+                                      value: '${config.maxWickets}',
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: StatPill(
+                                      label: 'BEST',
+                                      value: '${record?.bestScore ?? 0}',
+                                      color: CMTheme.gold,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: StatPill(
+                                      label: 'STATUS',
+                                      value: (record?.completed ?? false)
+                                          ? 'DONE'
+                                          : 'OPEN',
+                                      color: (record?.completed ?? false)
+                                          ? CMTheme.green
+                                          : CMTheme.orange,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 18),
+                              SportPlayButton(
+                                label: 'PLAY TODAY\'S MATCH',
+                                icon: Icons.play_arrow_rounded,
+                                onPressed: () {
+                                  store.audio.tap();
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => GameplayScreen(
+                                        store: store,
+                                        config: config,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  icon: const Icon(Icons.share_rounded),
+                                  label: const Text('SHARE CHALLENGE'),
+                                  onPressed: () =>
+                                      ShareService.shareDailyChallenge(
+                                        key,
+                                        config.presetTarget ?? 0,
+                                        record?.bestScore ?? 0,
+                                      ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -136,7 +189,7 @@ class DailyChallengeScreen extends StatelessWidget {
                 ),
                 if (store.snapshot.dailyHistory.isNotEmpty) ...[
                   const SizedBox(height: 16),
-                  const SectionHeader(title: 'LOCAL HISTORY'),
+                  const SectionHeader(title: 'RECENT CHALLENGES'),
                   const SizedBox(height: 8),
                   ...store.snapshot.dailyHistory.values
                       .toList()
@@ -147,7 +200,7 @@ class DailyChallengeScreen extends StatelessWidget {
                           child: ListTile(
                             leading: Icon(
                               r.completed
-                                  ? Icons.check_circle
+                                  ? Icons.check_circle_rounded
                                   : Icons.radio_button_unchecked,
                               color: r.completed
                                   ? CMTheme.green
@@ -163,7 +216,7 @@ class DailyChallengeScreen extends StatelessWidget {
                               'Best: ${r.bestScore} runs',
                               style: const TextStyle(
                                 color: CMTheme.gold,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
                           ),

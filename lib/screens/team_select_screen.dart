@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../app/theme.dart';
 import '../core/data/teams_data.dart';
 import '../core/models.dart';
-import '../widgets/cm_widgets.dart';
+import '../widgets/sport_art.dart';
 
 class TeamSelectScreen extends StatelessWidget {
   final String title;
@@ -48,7 +48,7 @@ class TeamSelectScreen extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    TeamBadge(team: t, size: 48),
+                    TeamCrest(team: t, size: 46),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Column(

@@ -6,7 +6,7 @@ import '../core/models.dart';
 
 /// Versioned local save data with safe JSON recovery.
 class SaveSnapshot {
-  static const int currentVersion = 1;
+  static const int currentVersion = 2;
 
   int schemaVersion;
   SettingsState settings;
@@ -89,11 +89,16 @@ class SaveSnapshot {
       }
     });
 
+    final loadedVersion = json['schemaVersion'] as int? ?? 1;
+    final migratedSettings = json['settings'] is Map<String, dynamic>
+        ? SettingsState.fromJson(json['settings'] as Map<String, dynamic>)
+        : SettingsState();
     return SaveSnapshot(
-      schemaVersion: json['schemaVersion'] as int? ?? currentVersion,
-      settings: json['settings'] is Map<String, dynamic>
-          ? SettingsState.fromJson(json['settings'] as Map<String, dynamic>)
-          : SettingsState(),
+      // Migrate v1 saves seamlessly into v2 while preserving all progress.
+      schemaVersion: loadedVersion < currentVersion
+          ? currentVersion
+          : loadedVersion,
+      settings: migratedSettings,
       career: json['career'] is Map<String, dynamic>
           ? CareerState.fromJson(json['career'] as Map<String, dynamic>)
           : CareerState(),

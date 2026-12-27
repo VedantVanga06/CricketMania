@@ -27,6 +27,7 @@ android/app/release/
 *.aab
 *.ap_
 release-delivery/
+release-delivery-v2/
 
 # Secrets & environment
 .env

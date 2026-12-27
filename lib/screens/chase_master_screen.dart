@@ -23,7 +23,7 @@ class ChaseMasterScreen extends StatelessWidget {
         final totalStars = store.snapshot.totalChaseStars;
         return Scaffold(
           appBar: AppBar(
-            title: const Text('Chase Master'),
+            title: Text('CHASE MASTER', style: CMTheme.displayStyle(size: 20)),
             actions: [
               Padding(
                 padding: const EdgeInsets.only(right: 16),

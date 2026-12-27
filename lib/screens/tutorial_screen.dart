@@ -1,9 +1,19 @@
+import 'dart:math';
+
+import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 
 import '../app/theme.dart';
+import '../core/data/teams_data.dart';
+import '../core/enums.dart';
+import '../core/gameplay/bowling_engine.dart';
+import '../game/cricket_game.dart';
 import '../services/game_store.dart';
-import 'main_menu_screen.dart';
+import '../widgets/sport_art.dart';
+import 'app_shell.dart';
 
+/// Playable on-pitch interactive batting tutorial!
+/// Players face 3 real animated deliveries on the Day Stadium pitch to learn timing & shots.
 class TutorialScreen extends StatefulWidget {
   final GameStore store;
   final bool isFirstLaunch;
@@ -19,42 +29,103 @@ class TutorialScreen extends StatefulWidget {
 }
 
 class _TutorialScreenState extends State<TutorialScreen> {
-  final _pageCtrl = PageController();
-  int _page = 0;
+  late final CricketGame _game;
+  final Random _rng = Random(42);
+  int _shotsCompleted = 0;
+  static const int _goalShots = 3;
+  String _prompt = 'Watch the shrinking ring — tap DRIVE when it turns gold!';
+  String? _feedback;
+  Color _feedbackColor = CMTheme.gold;
 
-  static const _slides = <(IconData, Color, String, String)>[
-    (
-      Icons.sports_cricket,
-      CMTheme.orange,
-      'Watch the Timing Ring',
-      'As the bowler runs in and delivers, a white ring shrinks toward the green target at the crease. Swing when it glows gold!',
-    ),
-    (
-      Icons.touch_app,
-      CMTheme.green,
-      'Pick Your Shot & Direction',
-      'Use DEFEND for yorkers & safety, DRIVE for gaps & fours, and LOFT for big sixes. Swipe left/right or tap direction pills.',
-    ),
-    (
-      Icons.sports_baseball,
-      CMTheme.cyan,
-      'Playable Bowling',
-      'In Full Matches, tap directly on the pitch to aim line & length, pick your delivery (Yorker, Bouncer, Swing, Spin), and tap BOWL!',
-    ),
-    (
-      Icons.emoji_events,
-      CMTheme.gold,
-      '9 Modes • 100% Offline',
-      'Conquer 32 Chase Master challenges, climb to Cricket Legend in Career, win the 8-team Tournament, or duel a friend in Pass & Play!',
-    ),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _game = CricketGame(
+      stadium: StadiumTheme.dayStadium,
+      pitch: PitchType.batting,
+      batterJerseyColor: Color(widget.store.favoriteTeam.primaryColorHex),
+      batterAccentColor: Color(widget.store.favoriteTeam.accentColorHex),
+      bowlerJerseyColor: Color(TeamsData.all[1].primaryColorHex),
+      bowlerAccentColor: Color(TeamsData.all[1].accentColorHex),
+      equippedBatId: widget.store.snapshot.equippedBatId,
+      reducedMotion: widget.store.snapshot.settings.reducedMotion,
+      onSwingFeedback: (rating) {
+        final (text, col) = switch (rating) {
+          TimingRating.perfect => ('PERFECT!', CMTheme.gold),
+          TimingRating.good => ('NICE SHOT!', CMTheme.green),
+          TimingRating.early => ('TOO EARLY', CMTheme.orange),
+          TimingRating.late => ('TOO LATE', CMTheme.orange),
+          TimingRating.missed => ('TRY AGAIN!', CMTheme.cyan),
+        };
+        setState(() {
+          _feedback = text;
+          _feedbackColor = col;
+        });
+      },
+      onDeliveryResolved: (outcome) {
+        widget.store.audio.batHit(
+          perfect: outcome.timing == TimingRating.perfect,
+        );
+        if (outcome.timing != TimingRating.missed) {
+          setState(
+            () => _shotsCompleted = min(_goalShots, _shotsCompleted + 1),
+          );
+        }
+      },
+      onReadyForNextBall: () {
+        if (!mounted) return;
+        if (_shotsCompleted >= _goalShots) {
+          setState(() {
+            _prompt = 'Awesome timing! You are ready for the stadium.';
+          });
+        } else {
+          setState(() {
+            _feedback = null;
+            _prompt = _shotsCompleted == 1
+                ? 'Now try a LOFT shot for a big six!'
+                : 'Try swiping left or right, then swing!';
+          });
+          _bowlPracticeBall();
+        }
+      },
+      onBallBounce: widget.store.audio.bounce,
+    );
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => _bowlPracticeBall());
+  }
+
+  void _bowlPracticeBall() {
+    final plan = BowlingEngine.createDelivery(
+      type: _shotsCompleted == 1
+          ? DeliveryType.normalPace
+          : DeliveryType.goodLength,
+      targetX: 0.0,
+      targetY: 0.72,
+      bowler: TeamsData.all[1].players[5],
+      difficulty: Difficulty.rookie,
+      pitch: PitchType.batting,
+      careerBowlingBonus: 0,
+      rng: _rng,
+      allowExtras: false,
+    );
+    _game.startBattingDelivery(
+      plan: plan,
+      batter: widget.store.favoriteTeam.players.first,
+      bowler: TeamsData.all[1].players[5],
+      difficulty: Difficulty.rookie,
+      isFreeHit: true,
+      careerBattingBonus: 0,
+      careerPowerBonus: 0,
+      rng: _rng,
+    );
+  }
 
   Future<void> _finish() async {
     await widget.store.completeTutorial();
     if (!mounted) return;
     if (widget.isFirstLaunch) {
       Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => MainMenuScreen(store: widget.store)),
+        MaterialPageRoute(builder: (_) => AppShell(store: widget.store)),
       );
     } else {
       Navigator.pop(context);
@@ -62,113 +133,153 @@ class _TutorialScreenState extends State<TutorialScreen> {
   }
 
   @override
-  void dispose() {
-    _pageCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final isLast = _page == _slides.length - 1;
+    final done = _shotsCompleted >= _goalShots;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('How to Play'),
-        actions: [
-          TextButton(
-            onPressed: _finish,
-            child: const Text(
-              'SKIP',
-              style: TextStyle(color: CMTheme.textMuted),
+      backgroundColor: CMTheme.bg,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              onHorizontalDragEnd: (d) {
+                final vx = d.velocity.pixelsPerSecond.dx;
+                if (vx.abs() > 110) {
+                  _game.setPreviewDirection(
+                    vx > 0 ? ShotDirection.cover : ShotDirection.onDrive,
+                  );
+                }
+              },
+              child: GameWidget(game: _game),
             ),
           ),
-        ],
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: PageView.builder(
-                controller: _pageCtrl,
-                itemCount: _slides.length,
-                onPageChanged: (i) => setState(() => _page = i),
-                itemBuilder: (_, i) {
-                  final (icon, color, title, body) = _slides[i];
-                  return Padding(
-                    padding: const EdgeInsets.all(28),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          width: 108,
-                          height: 108,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: color.withValues(alpha: 0.16),
-                            border: Border.all(color: color, width: 2.5),
-                          ),
-                          child: Icon(icon, size: 54, color: color),
-                        ),
-                        const SizedBox(height: 28),
-                        Text(
-                          title,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          body,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            color: CMTheme.textMuted,
-                            height: 1.45,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(
-                _slides.length,
-                (i) => Container(
-                  width: _page == i ? 24 : 8,
-                  height: 8,
-                  margin: const EdgeInsets.symmetric(horizontal: 4),
+          // Top coaching bar
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: _page == i ? CMTheme.orange : CMTheme.border,
-                    borderRadius: BorderRadius.circular(8),
+                    color: CMTheme.bg.withValues(alpha: 0.88),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: CMTheme.gold.withValues(alpha: 0.55),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'PRACTICE DRILL  •  $_shotsCompleted / $_goalShots',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: CMTheme.gold,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.0,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              _prompt,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _finish,
+                        child: const Text(
+                          'SKIP',
+                          style: TextStyle(
+                            color: CMTheme.textMuted,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () {
-                    if (isLast) {
-                      _finish();
-                    } else {
-                      _pageCtrl.nextPage(
-                        duration: const Duration(milliseconds: 260),
-                        curve: Curves.easeOut,
-                      );
-                    }
-                  },
-                  child: Text(isLast ? 'LET\'S PLAY!' : 'NEXT'),
+          ),
+          if (_feedback != null)
+            Positioned(
+              top: MediaQuery.of(context).size.height * 0.28,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: Center(
+                  child: Text(
+                    _feedback!,
+                    style: TextStyle(
+                      fontSize: 34,
+                      fontWeight: FontWeight.w900,
+                      fontStyle: FontStyle.italic,
+                      color: _feedbackColor,
+                      shadows: const [
+                        Shadow(blurRadius: 12, color: Colors.black),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
-          ],
-        ),
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: 0,
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 14),
+                child: done
+                    ? SportPlayButton(
+                        label: 'ENTER STADIUM',
+                        icon: Icons.sports_cricket_rounded,
+                        onPressed: _finish,
+                      )
+                    : Row(
+                        children: [
+                          Expanded(
+                            child: SportPlayButton(
+                              label: 'DRIVE',
+                              icon: Icons.sports_cricket_rounded,
+                              colorStart: const Color(0xFF28E391),
+                              colorEnd: const Color(0xFF12A364),
+                              onPressed: () => _game.triggerShot(
+                                ShotType.grounded,
+                                ShotDirection.straight,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: SportPlayButton(
+                              label: 'LOFT SIX',
+                              icon: Icons.rocket_launch_rounded,
+                              onPressed: () => _game.triggerShot(
+                                ShotType.lofted,
+                                ShotDirection.straight,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

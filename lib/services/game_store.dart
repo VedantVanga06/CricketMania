@@ -31,6 +31,7 @@ class GameStore extends ChangeNotifier {
     audio.configure(
       sfx: snapshot.settings.sfxEnabled,
       haptics: snapshot.settings.hapticsEnabled,
+      ambience: snapshot.settings.ambienceEnabled,
     );
     loaded = true;
     notifyListeners();
@@ -49,6 +50,7 @@ class GameStore extends ChangeNotifier {
     audio.configure(
       sfx: snapshot.settings.sfxEnabled,
       haptics: snapshot.settings.hapticsEnabled,
+      ambience: snapshot.settings.ambienceEnabled,
     );
     await _persistence.save(snapshot);
     notifyListeners();

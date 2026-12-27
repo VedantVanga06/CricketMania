@@ -36,6 +36,16 @@ class SettingsScreen extends StatelessWidget {
                             store.updateSettings((st) => st.sfxEnabled = v),
                       ),
                       SwitchListTile(
+                        title: const Text('Stadium Ambience'),
+                        subtitle: const Text(
+                          'Soft crowd hum during live matches',
+                        ),
+                        value: s.ambienceEnabled,
+                        onChanged: (v) => store.updateSettings(
+                          (st) => st.ambienceEnabled = v,
+                        ),
+                      ),
+                      SwitchListTile(
                         title: const Text('Haptic Feedback'),
                         subtitle: const Text(
                           'Vibration on hits, sixes & wickets',
