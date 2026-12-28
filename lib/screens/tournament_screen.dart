@@ -89,7 +89,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: [Color(0x22070D19), Color(0xEE070D19)],
+                      colors: [Color(0x22101411), Color(0xEE101411)],
                     ),
                   ),
                 ),
@@ -193,7 +193,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
           children: [1, 2, 5]
               .map(
                 (o) => ChoiceChip(
-                  label: Text('$o Overs'),
+                  label: Text(o == 1 ? '1 Over' : '$o Overs'),
                   selected: _overs == o,
                   onSelected: (_) => setState(() => _overs = o),
                 ),
@@ -300,7 +300,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(18),
                   gradient: const LinearGradient(
-                    colors: [Color(0xFF172746), Color(0xFF0E182E)],
+                    colors: [Color(0xFF202923), Color(0xFF151C17)],
                   ),
                   border: Border.all(
                     color: CMTheme.gold.withValues(alpha: 0.5),

@@ -14,9 +14,9 @@ class BattingEngine {
   }) {
     final scale = difficulty.timingWindowScale;
     final absDelta = deltaSeconds.abs();
-    if (absDelta <= 0.062 * scale) return TimingRating.perfect;
-    if (absDelta <= 0.135 * scale) return TimingRating.good;
-    if (absDelta <= 0.225 * scale) {
+    if (absDelta <= 0.080 * scale) return TimingRating.perfect;
+    if (absDelta <= 0.165 * scale) return TimingRating.good;
+    if (absDelta <= 0.275 * scale) {
       return deltaSeconds < 0 ? TimingRating.early : TimingRating.late;
     }
     return TimingRating.missed;
@@ -75,19 +75,22 @@ class BattingEngine {
         ? 0.07
         : (pitch == PitchType.spinning && delivery.type.isSpin ? -0.05 : 0.0);
 
-    // Missed ball -> high risk of bowled/lbw/stumped if on stumps
+    // Missed ball -> forgiving on Rookie so newcomers aren't ambushed on ball 1
     if (timing == TimingRating.missed) {
       final onStumps =
           delivery.line == DeliveryLine.offStump ||
           delivery.line == DeliveryLine.middle ||
           delivery.line == DeliveryLine.legStump;
+      final baseWicket = difficulty == Difficulty.rookie
+          ? 0.16
+          : (difficulty == Difficulty.pro ? 0.32 : 0.42);
       final wicketChance = onStumps
-          ? (0.42 +
-                    (delivery.length == DeliveryLength.yorker ? 0.18 : 0.0) +
-                    difficulty.aiSkill * 0.22 -
+          ? (baseWicket +
+                    (delivery.length == DeliveryLength.yorker ? 0.14 : 0.0) +
+                    difficulty.aiSkill * 0.18 -
                     batterEdge * 0.12)
-                .clamp(0.22, 0.85)
-          : (delivery.type.isSpin ? 0.14 : 0.06);
+                .clamp(0.14, 0.78)
+          : (delivery.type.isSpin ? 0.10 : 0.04);
 
       if (!isFreeHit && rng.nextDouble() < wicketChance) {
         final dType = delivery.type.isSpin && !onStumps

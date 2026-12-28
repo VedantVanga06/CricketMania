@@ -115,7 +115,7 @@ class _ProfilesScreenState extends State<ProfilesScreen> {
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(20),
                     gradient: const LinearGradient(
-                      colors: [Color(0xFF172746), Color(0xFF0E182D)],
+                      colors: [Color(0xFF202923), Color(0xFF151C17)],
                     ),
                     border: Border.all(
                       color: CMTheme.cyan.withValues(alpha: 0.45),

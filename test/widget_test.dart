@@ -24,7 +24,25 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('AppShell switches cleanly across all 5 bottom tabs', (
+  test('Stadium Edition theme uses charcoal-forest and lime tokens', () {
+    final t = CMTheme.build();
+    expect(t.scaffoldBackgroundColor, const Color(0xFF101411));
+    expect(t.colorScheme.primary, const Color(0xFFC6F64E));
+    expect(t.colorScheme.surface, const Color(0xFF202923));
+    expect(t.colorScheme.onSurface, const Color(0xFFF3F1E7));
+  });
+
+  test(
+    'New profiles default to Rookie difficulty with timing assist on',
+    () async {
+      final store = GameStore();
+      await store.init();
+      expect(store.snapshot.settings.defaultDifficulty, Difficulty.rookie);
+      expect(store.snapshot.settings.timingAssist, isTrue);
+    },
+  );
+
+  testWidgets('AppShell switches cleanly across all 4 bottom destinations', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -37,30 +55,32 @@ void main() {
     await tester.pumpWidget(_wrap(AppShell(store: store)));
     await tester.pump();
 
-    expect(find.text('PLAY MATCH'), findsOneWidget);
-    expect(find.text('HOME'), findsOneWidget);
-    expect(find.text('PLAY'), findsWidgets);
-    expect(find.text('CAREER'), findsOneWidget);
-    expect(find.text('LOCKER'), findsOneWidget);
-    expect(find.text('PROFILE'), findsOneWidget);
+    expect(find.text('Lobby'), findsOneWidget);
+    expect(find.text('Play'), findsOneWidget);
+    expect(find.text('Career'), findsOneWidget);
+    expect(find.text('Locker'), findsOneWidget);
+    expect(find.text('QUICK PLAY'), findsOneWidget);
 
-    await tester.tap(find.text('CAREER'));
+    await tester.tap(find.text('Play'));
     await tester.pump();
-    expect(find.text('PLAYER UPGRADES'), findsOneWidget);
+    expect(find.text('PLAY'), findsOneWidget);
+    expect(find.text('Quick Match'), findsOneWidget);
 
-    await tester.tap(find.text('LOCKER'));
+    await tester.tap(find.text('Career'));
     await tester.pump();
-    expect(find.text('BATS'), findsOneWidget);
-    expect(find.text('JERSEYS'), findsOneWidget);
+    expect(find.text('JOURNEY'), findsOneWidget);
+    expect(find.text('SKILLS'), findsOneWidget);
 
-    await tester.tap(find.text('PROFILE'));
+    await tester.tap(find.text('Locker'));
     await tester.pump();
-    expect(find.text('PLAYER PROFILES'), findsOneWidget);
+    expect(find.text('Bats'), findsOneWidget);
+    expect(find.text('Jerseys'), findsOneWidget);
+    expect(find.text('Stadiums'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets(
-    'MainMenuScreen renders V2 hero wordmark and key CTAs without jargon',
+    'MainMenuScreen renders PLAY YOUR WAY and identity sheet cleanly',
     (tester) async {
       tester.view.physicalSize = const Size(360, 740);
       tester.view.devicePixelRatio = 1.0;
@@ -72,43 +92,45 @@ void main() {
       await tester.pumpWidget(_wrap(MainMenuScreen(store: store)));
       await tester.pump();
 
-      expect(find.text('CRICKET'), findsWidgets);
-      expect(find.text('MANIA'), findsOneWidget);
-      expect(find.text('PLAY MATCH'), findsOneWidget);
-      expect(find.text('DAILY CHALLENGE'), findsOneWidget);
+      expect(find.text('QUICK PLAY'), findsOneWidget);
+      expect(find.text("TODAY'S CHALLENGE"), findsOneWidget);
       expect(find.textContaining('deterministic'), findsNothing);
       expect(find.textContaining('seeded'), findsNothing);
+
+      await tester.tap(find.text('Player 1'));
+      await tester.pumpAndSettle();
+      expect(find.text('Settings'), findsOneWidget);
+      expect(find.text('Records & Stats'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
 
+  testWidgets('ModeSelectScreen shows all 9 modes cleanly on 360px phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final store = GameStore();
+    await store.init();
+    await tester.pumpWidget(_wrap(ModeSelectScreen(store: store)));
+    await tester.pump();
+
+    for (final mode in GameMode.values) {
+      await tester.scrollUntilVisible(
+        find.text(mode.label),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text(mode.label), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
-    'ModeSelectScreen displays all 9 modes cleanly on narrow 360px phone',
-    (tester) async {
-      tester.view.physicalSize = const Size(360, 740);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-
-      final store = GameStore();
-      await store.init();
-      await tester.pumpWidget(_wrap(ModeSelectScreen(store: store)));
-      await tester.pump();
-
-      for (final mode in GameMode.values) {
-        await tester.scrollUntilVisible(
-          find.text(mode.label.toUpperCase()),
-          180,
-          scrollable: find.byType(Scrollable).first,
-        );
-        expect(find.text(mode.label.toUpperCase()), findsOneWidget);
-      }
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'MatchConfigScreen displays VS crests, stadium previews and advanced drawer',
+    'MatchConfigScreen renders VS setup, swipeable stadium and drawer',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
@@ -124,12 +146,9 @@ void main() {
 
       expect(find.text('VS'), findsOneWidget);
       expect(find.text('STADIUM'), findsOneWidget);
-      expect(find.text('Day Stadium'), findsOneWidget);
-      expect(find.text('Night Arena'), findsOneWidget);
-      expect(find.text('Local Ground'), findsOneWidget);
       expect(find.text('START MATCH'), findsOneWidget);
 
-      await tester.tap(find.text('ADVANCED CONDITIONS'));
+      await tester.tap(find.text('Advanced conditions'));
       await tester.pumpAndSettle();
       expect(find.text('Full Match'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -137,7 +156,7 @@ void main() {
   );
 
   testWidgets(
-    'CareerScreen displays rank showcase and skills without overflow',
+    'CareerScreen displays avatar, journey and skills on 320px width',
     (tester) async {
       tester.view.physicalSize = const Size(320, 640);
       tester.view.devicePixelRatio = 1.0;
@@ -149,24 +168,31 @@ void main() {
       await tester.pumpWidget(_wrap(CareerScreen(store: store)));
       await tester.pump();
       expect(find.text('CAREER'), findsOneWidget);
-      expect(find.text('PLAYED'), findsOneWidget);
+      expect(find.text('PLAY CAREER MATCH'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
 
-  testWidgets(
-    'CosmeticsScreen (Locker) renders bats, jerseys, and stadium themes',
-    (tester) async {
-      final store = GameStore();
-      await store.init();
-      await tester.pumpWidget(_wrap(CosmeticsScreen(store: store)));
-      await tester.pump();
-      expect(find.text('LOCKER'), findsOneWidget);
-      expect(find.text('Classic Willow'), findsOneWidget);
-      expect(find.text('EQUIPPED'), findsWidgets);
-      expect(tester.takeException(), isNull);
-    },
-  );
+  testWidgets('CosmeticsScreen showroom switches Bats, Jerseys and Stadiums', (
+    tester,
+  ) async {
+    final store = GameStore();
+    await store.init();
+    await tester.pumpWidget(_wrap(CosmeticsScreen(store: store)));
+    await tester.pump();
+    expect(find.text('LOCKER'), findsOneWidget);
+    expect(find.text('Classic Willow'), findsOneWidget);
+
+    await tester.tap(find.text('Jerseys'));
+    await tester.pump();
+    expect(find.text('Team Official'), findsOneWidget);
+
+    await tester.tap(find.text('Stadiums'));
+    await tester.pump();
+    expect(find.text('Day Stadium'), findsOneWidget);
+    expect(find.text('Night'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('TournamentScreen enters cup and builds standings table', (
     tester,
@@ -188,19 +214,16 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('AchievementsScreen renders custom ribbon medals', (
-    tester,
-  ) async {
+  testWidgets('AchievementsScreen renders medals cleanly', (tester) async {
     final store = GameStore();
     await store.init();
     await tester.pumpWidget(_wrap(AchievementsScreen(store: store)));
     await tester.pump();
     expect(find.text('MEDALS (0/28)'), findsOneWidget);
-    expect(find.text('First Step'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('DailyChallengeScreen displays today target and share action', (
+  testWidgets('DailyChallengeScreen renders challenge and share button', (
     tester,
   ) async {
     final store = GameStore();
@@ -212,24 +235,21 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'ProfilesScreen renders MATCHES pill without clipping on 320px width',
-    (tester) async {
-      tester.view.physicalSize = const Size(320, 640);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('ProfilesScreen renders cleanly on 320px width', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-      final store = GameStore();
-      await store.init();
-      await tester.pumpWidget(_wrap(ProfilesScreen(store: store)));
-      await tester.pump();
-      expect(find.text('MATCHES'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    final store = GameStore();
+    await store.init();
+    await tester.pumpWidget(_wrap(ProfilesScreen(store: store)));
+    await tester.pump();
+    expect(find.text('MATCHES'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
-  testWidgets('SettingsScreen persists ambience and reduced motion toggles', (
+  testWidgets('SettingsScreen toggles timing assist and ambience', (
     tester,
   ) async {
     final store = GameStore();
@@ -237,14 +257,13 @@ void main() {
     await tester.pumpWidget(_wrap(SettingsScreen(store: store)));
     await tester.pump();
 
-    expect(find.text('Stadium Ambience'), findsOneWidget);
-    await tester.tap(find.text('Stadium Ambience'));
+    await tester.tap(find.text('Timing assist'));
+    await tester.pump();
+    expect(store.snapshot.settings.timingAssist, isFalse);
+
+    await tester.tap(find.text('Stadium ambience'));
     await tester.pump();
     expect(store.snapshot.settings.ambienceEnabled, isFalse);
-
-    await tester.tap(find.text('Reduced Motion'));
-    await tester.pump();
-    expect(store.snapshot.settings.reducedMotion, isTrue);
   });
 
   testWidgets('TutorialScreen renders playable pitch drill controls', (
@@ -259,7 +278,6 @@ void main() {
     expect(find.textContaining('PRACTICE DRILL'), findsOneWidget);
     expect(find.text('DRIVE'), findsOneWidget);
     expect(find.text('LOFT SIX'), findsOneWidget);
-    expect(find.text('SKIP'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.0.0] - 2026-12-28 (Feature Branch Preview — Stadium Edition)
+
+### Visual Identity & Art Overhaul
+- **Stadium Edition Palette (`lib/app/theme.dart`):** Replaced global navy-blue and glossy orange theme with matte charcoal-pine (`#101411`, `#202923`, `#29352C`), flat solid lime (`#C6F64E`), chalk white (`#F3F1E7`), sage muted (`#A0ADA2`), achievement gold (`#D7AB58`), wicket red (`#F05D5E`), and `#354239` separators. Zero leftover navy/orange theme literals in `lib/`.
+- **Bundled Typography (`assets/fonts/`, 633.6 KB):** Added SIL OFL `Barlow Condensed` (700/800) for upright editorial headlines, scores, and wordmark, and `Barlow` (400/500/600/700) for body copy and controls.
+- **Cohesive Artwork & Equipment (`assets/images/`, `lib/widgets/sport_art.dart`):** Updated 7 key illustrations to Stadium Edition charcoal-pine/lime/gold art (hero, night stadium, daily banner, quick match, super over, chase master, trophy; retained V2 `stadium_day.jpg`, `stadium_local.jpg`, `mode_endless.jpg`). Rebuilt `BatPreview` with realistic English willow proportions (31% handle, 69% long blade, tapered shoulders, wood grain, decal, toe guard), matte raglan `JerseyPreview`, `PlayerAvatar` with helmet/grille, and 8 distinct original team emblem motifs (`hyd` Flame, `mum` Waves, `che` Lion Crown, `blr` Falcon, `kol` Fortress, `del` Bolt, `pun` Twin Rivers, `raj` Desert Sun).
+- **4-Tab Navigation & Redesigned Screens:** Replaced 5-tab bar with `Lobby · Play · Career · Locker` (thin top lime indicator, no oval pills), moving Profiles/Records/Medals/Drill/Settings into the Player Identity sheet. Redesigned editorial Home Lobby (`PLAY YOUR WAY.`), asymmetric 9-mode Play Hub, compact one-screen VS Match Setup with swipeable stadium preview & collapsible advanced options, Career journey with avatar & rank bar, Equipment Showroom Locker, flat Pause overlay, compact grouped Settings rows, Tournament trophy view, and Credits (`v3.0.0`).
+
+### Gameplay Feel, Renderer & Bug Fixes
+- **First-Delivery Readiness & Timing Overhaul:** Diagnosed immediate-wicket frustration; added `BallPhase.ready` (`READY TO BAT` gate on Rookie/Practice), changed brand-new profile default to `Difficulty.rookie` with `timingAssist = true` (existing saved preferences preserved via schema v3 migration), widened timing scales (`rookie: 1.55x`, `pro: 1.12x`, `expert: 0.90x`, `legend: 0.76x`), extended readable flight durations (`1.20–1.44s` on Rookie), and lowered Rookie missed-ball wicket risk.
+- **Cleaner 2.5D Gameplay Scene & HUD:** Removed oversized white boundary oval and giant batsman rings, added sleek crease timing assist meter cleanly above the batsman's helmet (`h * 0.665`), removed misplaced miniature wicketkeeper silhouette, upgraded articulated kit shading & willow bat proportions, and compact broadcast score strip with `AIM:` control + `DEFEND · DRIVE [lime] · LOFT` dock.
+- **Fixes:** Fixed 2nd-innings chase `reducedMotion` accidentally reading `timingAssist` (`lib/screens/gameplay_screen.dart:558`), Career rank short label (`Legend`), Tournament `"1 Over"` singular text, narrow 320px/360px overflows, and expanded automated tests to **40 / 40 passing**.
+
 ## [2.0.0] - 2026-12-27 (Feature Branch Preview)
 
 ### Added & Overhauled

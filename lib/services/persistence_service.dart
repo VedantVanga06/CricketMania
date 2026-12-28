@@ -6,7 +6,7 @@ import '../core/models.dart';
 
 /// Versioned local save data with safe JSON recovery.
 class SaveSnapshot {
-  static const int currentVersion = 2;
+  static const int currentVersion = 3;
 
   int schemaVersion;
   SettingsState settings;

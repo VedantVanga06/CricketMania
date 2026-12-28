@@ -28,6 +28,7 @@ android/app/release/
 *.ap_
 release-delivery/
 release-delivery-v2/
+release-delivery-v3/
 
 # Secrets & environment
 .env

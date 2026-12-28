@@ -61,7 +61,7 @@ class DailyChallengeScreen extends StatelessWidget {
                               gradient: LinearGradient(
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
-                                colors: [Color(0xB8070D19), Color(0xEE070D19)],
+                                colors: [Color(0xB8101411), Color(0xEE101411)],
                               ),
                             ),
                           ),

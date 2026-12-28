@@ -422,6 +422,7 @@ class SettingsState {
   bool hapticsEnabled;
   bool reducedMotion;
   bool leftHandedControls;
+  bool timingAssist;
   Difficulty defaultDifficulty;
   StadiumTheme preferredStadium;
 
@@ -432,7 +433,9 @@ class SettingsState {
     this.hapticsEnabled = true,
     this.reducedMotion = false,
     this.leftHandedControls = false,
-    this.defaultDifficulty = Difficulty.pro,
+    this.timingAssist = true,
+    // New profiles start on Rookie so newcomers enjoy learning timing first.
+    this.defaultDifficulty = Difficulty.rookie,
     this.preferredStadium = StadiumTheme.nightStadium,
   });
 
@@ -443,6 +446,7 @@ class SettingsState {
     'hapticsEnabled': hapticsEnabled,
     'reducedMotion': reducedMotion,
     'leftHandedControls': leftHandedControls,
+    'timingAssist': timingAssist,
     'defaultDifficulty': defaultDifficulty.index,
     'preferredStadium': preferredStadium.index,
   };
@@ -454,8 +458,9 @@ class SettingsState {
     hapticsEnabled: json['hapticsEnabled'] as bool? ?? true,
     reducedMotion: json['reducedMotion'] as bool? ?? false,
     leftHandedControls: json['leftHandedControls'] as bool? ?? false,
+    timingAssist: json['timingAssist'] as bool? ?? true,
     defaultDifficulty:
-        Difficulty.values[(json['defaultDifficulty'] as int? ?? 1).clamp(
+        Difficulty.values[(json['defaultDifficulty'] as int? ?? 0).clamp(
           0,
           Difficulty.values.length - 1,
         )],

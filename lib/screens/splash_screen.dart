@@ -24,7 +24,7 @@ class _SplashScreenState extends State<SplashScreen> {
 
   Future<void> _boot() async {
     await widget.store.init();
-    await Future<void>.delayed(const Duration(milliseconds: 650));
+    await Future<void>.delayed(const Duration(milliseconds: 600));
     if (!mounted) return;
     final target = widget.store.snapshot.tutorialCompleted
         ? AppShell(store: widget.store)
@@ -43,35 +43,25 @@ class _SplashScreenState extends State<SplashScreen> {
           Image.asset(
             'assets/images/home_hero.jpg',
             fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+            alignment: Alignment.topRight,
+            errorBuilder: (_, _, _) => Container(color: CMTheme.bg),
           ),
-          Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Color(0xD8070D19),
-                  Color(0xAA070D19),
-                  Color(0xEE070D19),
-                ],
-              ),
-            ),
-          ),
+          Container(color: CMTheme.bg.withValues(alpha: 0.72)),
           Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                const CricketManiaWordmark(scale: 1.08),
-                const SizedBox(height: 36),
+                const CricketManiaWordmark(scale: 1.0),
+                const SizedBox(height: 28),
                 SizedBox(
-                  width: 140,
+                  width: 120,
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(2),
                     child: const LinearProgressIndicator(
-                      minHeight: 5,
-                      color: CMTheme.orange,
-                      backgroundColor: CMTheme.surfaceLight,
+                      minHeight: 3,
+                      color: CMTheme.lime,
+                      backgroundColor: CMTheme.surfaceElevated,
                     ),
                   ),
                 ),

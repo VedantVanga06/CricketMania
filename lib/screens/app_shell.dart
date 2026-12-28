@@ -6,10 +6,10 @@ import 'career_screen.dart';
 import 'cosmetics_screen.dart';
 import 'main_menu_screen.dart';
 import 'mode_select_screen.dart';
-import 'profiles_screen.dart';
 
-/// Custom 5-tab floating arcade bottom navigation shell:
-/// Home · Play · Career · Locker · Profile
+/// V3 Stadium Edition — minimal 4-destination navigation shell:
+/// Lobby · Play · Career · Locker.
+/// (Profile, Records, Medals & Settings live cleanly in the Player Identity sheet.)
 class AppShell extends StatefulWidget {
   final GameStore store;
   final int initialIndex;
@@ -26,13 +26,14 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
-    _index = widget.initialIndex;
+    _index = widget.initialIndex.clamp(0, 3);
   }
 
   void _selectTab(int i) {
-    if (_index == i) return;
+    final safe = i.clamp(0, 3);
+    if (_index == safe) return;
     widget.store.audio.tap();
-    setState(() => _index = i);
+    setState(() => _index = safe);
   }
 
   @override
@@ -42,58 +43,49 @@ class _AppShellState extends State<AppShell> {
       ModeSelectScreen(store: widget.store, embedded: true),
       CareerScreen(store: widget.store, embedded: true),
       CosmeticsScreen(store: widget.store, embedded: true),
-      ProfilesScreen(store: widget.store, embedded: true),
     ];
 
     return Scaffold(
       backgroundColor: CMTheme.bg,
       body: IndexedStack(index: _index, children: pages),
       bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: const Color(0xF0081020),
-          border: Border(
-            top: BorderSide(color: Colors.white.withValues(alpha: 0.10)),
-          ),
+        decoration: const BoxDecoration(
+          color: CMTheme.bg,
+          border: Border(top: BorderSide(color: CMTheme.divider, width: 1)),
         ),
         child: SafeArea(
           top: false,
           child: SizedBox(
-            height: 64,
+            height: 60,
             child: Row(
               children: [
-                _NavItem(
-                  icon: Icons.home_rounded,
-                  label: 'HOME',
+                _NavTab(
+                  icon: Icons.stadium_outlined,
+                  activeIcon: Icons.stadium_rounded,
+                  label: 'Lobby',
                   active: _index == 0,
                   onTap: () => _selectTab(0),
                 ),
-                _NavItem(
-                  icon: Icons.sports_cricket_rounded,
-                  label: 'PLAY',
+                _NavTab(
+                  icon: Icons.sports_cricket_outlined,
+                  activeIcon: Icons.sports_cricket_rounded,
+                  label: 'Play',
                   active: _index == 1,
-                  accent: CMTheme.orange,
                   onTap: () => _selectTab(1),
                 ),
-                _NavItem(
-                  icon: Icons.military_tech_rounded,
-                  label: 'CAREER',
+                _NavTab(
+                  icon: Icons.trending_up_rounded,
+                  activeIcon: Icons.trending_up_rounded,
+                  label: 'Career',
                   active: _index == 2,
-                  accent: CMTheme.gold,
                   onTap: () => _selectTab(2),
                 ),
-                _NavItem(
-                  icon: Icons.checkroom_rounded,
-                  label: 'LOCKER',
+                _NavTab(
+                  icon: Icons.checkroom_outlined,
+                  activeIcon: Icons.checkroom_rounded,
+                  label: 'Locker',
                   active: _index == 3,
-                  accent: CMTheme.green,
                   onTap: () => _selectTab(3),
-                ),
-                _NavItem(
-                  icon: Icons.person_rounded,
-                  label: 'PROFILE',
-                  active: _index == 4,
-                  accent: CMTheme.cyan,
-                  onTap: () => _selectTab(4),
                 ),
               ],
             ),
@@ -104,24 +96,24 @@ class _AppShellState extends State<AppShell> {
   }
 }
 
-class _NavItem extends StatelessWidget {
+class _NavTab extends StatelessWidget {
   final IconData icon;
+  final IconData activeIcon;
   final String label;
   final bool active;
-  final Color accent;
   final VoidCallback onTap;
 
-  const _NavItem({
+  const _NavTab({
     required this.icon,
+    required this.activeIcon,
     required this.label,
     required this.active,
-    this.accent = CMTheme.orange,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final color = active ? accent : CMTheme.textMuted;
+    final color = active ? CMTheme.lime : CMTheme.sage;
     return Expanded(
       child: InkWell(
         onTap: onTap,
@@ -129,26 +121,23 @@ class _NavItem extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              decoration: BoxDecoration(
-                color: active
-                    ? accent.withValues(alpha: 0.18)
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(icon, color: color, size: 22),
+              duration: const Duration(milliseconds: 160),
+              height: 2.5,
+              width: active ? 24 : 0,
+              margin: const EdgeInsets.only(bottom: 7),
+              color: CMTheme.lime,
             ),
-            const SizedBox(height: 2),
+            Icon(active ? activeIcon : icon, color: color, size: 21),
+            const SizedBox(height: 3),
             Text(
               label,
               maxLines: 1,
-              overflow: TextOverflow.clip,
               style: TextStyle(
+                fontFamily: CMTheme.bodyFont,
                 color: color,
-                fontSize: 9.5,
-                fontWeight: active ? FontWeight.w900 : FontWeight.w700,
-                letterSpacing: 0.6,
+                fontSize: 10.5,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                letterSpacing: 0.2,
               ),
             ),
           ],

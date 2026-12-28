@@ -3,15 +3,17 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../app/theme.dart';
+import '../core/data/cosmetics_data.dart';
 import '../core/data/teams_data.dart';
 import '../core/enums.dart';
 import '../core/models.dart';
 import '../core/modes/career_manager.dart';
 import '../services/game_store.dart';
-import '../widgets/cm_widgets.dart';
 import '../widgets/sport_art.dart';
 import 'gameplay_screen.dart';
 
+/// V3 Stadium Edition Career Journey — player avatar wearing equipped jersey,
+/// Rookie→Legend progression path, next milestone, compact upgrades, and quick play.
 class CareerScreen extends StatelessWidget {
   final GameStore store;
   final bool embedded;
@@ -24,257 +26,227 @@ class CareerScreen extends StatelessWidget {
       listenable: store,
       builder: (context, _) {
         final c = store.snapshot.career;
+        final team = store.favoriteTeam;
         final next = c.nextRank;
         final progress = CareerManager.progressToNextRank(c);
         final careerDiff = Difficulty.values[(c.rank.index ~/ 2).clamp(0, 3)];
-        final team = store.favoriteTeam;
+        final jerseyCosmetic = CosmeticsData.byId(
+          store.snapshot.equippedJerseyId,
+        );
+        final jPrimary = jerseyCosmetic.id == 'jersey_team'
+            ? Color(team.primaryColorHex)
+            : Color(jerseyCosmetic.primaryColorHex);
+        final jAccent = jerseyCosmetic.id == 'jersey_team'
+            ? Color(team.accentColorHex)
+            : Color(jerseyCosmetic.secondaryColorHex);
 
         return Scaffold(
           backgroundColor: CMTheme.bg,
           appBar: AppBar(
             automaticallyImplyLeading: !embedded,
-            title: Text('CAREER', style: CMTheme.displayStyle(size: 22)),
+            title: Text('CAREER', style: CMTheme.displayStyle(size: 26)),
           ),
           body: SafeArea(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
               children: [
-                // Illustrated Rank Hero Card
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: CMTheme.gold.withValues(alpha: 0.45),
-                        width: 1.4,
-                      ),
+                // Player Journey Header (Avatar + Rank + XP)
+                Row(
+                  children: [
+                    PlayerAvatar(
+                      jerseyColor: jPrimary,
+                      accentColor: jAccent,
+                      size: 84,
                     ),
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: Image.asset(
-                            'assets/images/stadium_night.jpg',
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) =>
-                                Container(color: CMTheme.surface),
-                          ),
-                        ),
-                        Positioned.fill(
-                          child: Container(
-                            decoration: const BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [Color(0xD8070D19), Color(0xEA0B1426)],
-                              ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            c.rank.label.toUpperCase(),
+                            style: CMTheme.labelStyle(
+                              size: 10.5,
+                              color: CMTheme.gold,
+                              letterSpacing: 1.4,
                             ),
                           ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.all(18),
-                          child: Column(
-                            children: [
-                              Row(
-                                children: [
-                                  JerseyPreview(
-                                    primary: Color(team.primaryColorHex),
-                                    secondary: Color(team.accentColorHex),
-                                    code: team.code,
-                                    size: 72,
-                                  ),
-                                  const SizedBox(width: 14),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: CMTheme.gold,
-                                            borderRadius: BorderRadius.circular(
-                                              6,
-                                            ),
-                                          ),
-                                          child: Text(
-                                            c.rank.label.toUpperCase(),
-                                            style: const TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w900,
-                                              color: Color(0xFF1E1500),
-                                              letterSpacing: 0.8,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          store.activeProfile.name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: CMTheme.displayStyle(size: 22),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          next == null
-                                              ? '${c.xp} XP • MAX RANK'
-                                              : '${c.xp} / ${next.xpThreshold} XP to ${next.label}',
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            color: CMTheme.textMuted,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 12),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
-                                child: LinearProgressIndicator(
-                                  value: progress,
-                                  minHeight: 9,
-                                  color: CMTheme.gold,
-                                  backgroundColor: Colors.white.withValues(
-                                    alpha: 0.14,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 14),
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: StatPill(
-                                      label: 'PLAYED',
-                                      value: '${c.careerMatches}',
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: StatPill(
-                                      label: 'WINS',
-                                      value: '${c.careerWins}',
-                                      color: CMTheme.green,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: StatPill(
-                                      label: 'RUNS',
-                                      value: '${c.careerRuns}',
-                                      color: CMTheme.gold,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Expanded(
-                                    child: StatPill(
-                                      label: 'WKTS',
-                                      value: '${c.careerWickets}',
-                                      color: CMTheme.cyan,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 16),
-                              SportPlayButton(
-                                label:
-                                    'PLAY ${careerDiff.label.toUpperCase()} MATCH',
-                                icon: Icons.play_arrow_rounded,
-                                height: 50,
-                                onPressed: () {
-                                  store.audio.tap();
-                                  final opp =
-                                      TeamsData.all[Random().nextInt(
-                                        TeamsData.all.length,
-                                      )];
-                                  final cfg = MatchConfig(
-                                    matchId:
-                                        'car_${DateTime.now().millisecondsSinceEpoch}',
-                                    mode: GameMode.career,
-                                    playerTeam: team,
-                                    opponentTeam: opp.id == team.id
-                                        ? TeamsData.all.last
-                                        : opp,
-                                    maxOvers: 2 + (c.rank.index >= 3 ? 3 : 0),
-                                    difficulty: careerDiff,
-                                    format: c.rank.index >= 2
-                                        ? MatchFormat.fullMatch
-                                        : MatchFormat.battingOnly,
-                                    stadium: store
-                                        .snapshot
-                                        .settings
-                                        .preferredStadium,
-                                    seed: DateTime.now().millisecondsSinceEpoch,
-                                  );
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => GameplayScreen(
-                                        store: store,
-                                        config: cfg,
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ],
+                          const SizedBox(height: 2),
+                          Text(
+                            store.activeProfile.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: CMTheme.displayStyle(size: 26),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                SectionHeader(
-                  title: 'PLAYER UPGRADES',
-                  trailing: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: CMTheme.green.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      '${c.skillPoints} PTS',
-                      style: const TextStyle(
-                        color: CMTheme.green,
-                        fontWeight: FontWeight.w900,
-                        fontSize: 12,
+                          const SizedBox(height: 6),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(3),
+                            child: LinearProgressIndicator(
+                              value: progress,
+                              minHeight: 6,
+                              color: CMTheme.lime,
+                              backgroundColor: CMTheme.surfaceElevated,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            next == null
+                                ? '${c.xp} XP • Legend reached'
+                                : '${c.xp} / ${next.xpThreshold} XP to ${next.label}',
+                            style: CMTheme.bodyStyle(
+                              size: 11.5,
+                              color: CMTheme.sage,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+
+                SportPlayButton(
+                  label: 'PLAY CAREER MATCH',
+                  icon: Icons.play_arrow_rounded,
+                  height: 50,
+                  onPressed: () {
+                    store.audio.tap();
+                    final opp =
+                        TeamsData.all[Random().nextInt(TeamsData.all.length)];
+                    final cfg = MatchConfig(
+                      matchId: 'car_${DateTime.now().millisecondsSinceEpoch}',
+                      mode: GameMode.career,
+                      playerTeam: team,
+                      opponentTeam: opp.id == team.id
+                          ? TeamsData.all.last
+                          : opp,
+                      maxOvers: 2 + (c.rank.index >= 3 ? 3 : 0),
+                      difficulty: careerDiff,
+                      format: c.rank.index >= 2
+                          ? MatchFormat.fullMatch
+                          : MatchFormat.battingOnly,
+                      stadium: store.snapshot.settings.preferredStadium,
+                      seed: DateTime.now().millisecondsSinceEpoch,
+                    );
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            GameplayScreen(store: store, config: cfg),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 20),
+
+                // Visual Progression Path: Rookie -> Legend
+                Text('JOURNEY', style: CMTheme.labelStyle(size: 10.5)),
+                const SizedBox(height: 10),
+                Row(
+                  children: CareerRank.values.map((r) {
+                    final reached = c.rank.index >= r.index;
+                    final current = c.rank == r;
+                    return Expanded(
+                      child: Column(
+                        children: [
+                          Container(
+                            height: 4,
+                            margin: const EdgeInsets.symmetric(horizontal: 2),
+                            color: reached
+                                ? CMTheme.lime
+                                : CMTheme.surfaceElevated,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            switch (r) {
+                              CareerRank.rookie => 'Rookie',
+                              CareerRank.clubPlayer => 'Club',
+                              CareerRank.domesticPlayer => 'Domestic',
+                              CareerRank.professional => 'Pro',
+                              CareerRank.internationalStar => 'Star',
+                              CareerRank.cricketLegend => 'Legend',
+                            },
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: CMTheme.bodyFont,
+                              fontSize: 9.5,
+                              fontWeight: current
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: current
+                                  ? CMTheme.lime
+                                  : (reached ? CMTheme.chalk : CMTheme.sage),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 20),
+
+                // Clean hairline stat strip (no boxed nested cards!)
+                const Divider(),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Row(
+                    children: [
+                      _InlineStat(
+                        label: 'Matches',
+                        value: '${c.careerMatches}',
+                      ),
+                      _InlineStat(label: 'Wins', value: '${c.careerWins}'),
+                      _InlineStat(label: 'Runs', value: '${c.careerRuns}'),
+                      _InlineStat(
+                        label: 'Wickets',
+                        value: '${c.careerWickets}',
+                      ),
+                    ],
                   ),
                 ),
+                const Divider(),
+                const SizedBox(height: 18),
+
+                Row(
+                  children: [
+                    Text('SKILLS', style: CMTheme.labelStyle(size: 10.5)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${c.skillPoints} pts left',
+                        textAlign: TextAlign.right,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: CMTheme.bodyStyle(
+                          size: 12,
+                          color: c.skillPoints > 0
+                              ? CMTheme.lime
+                              : CMTheme.sage,
+                          weight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 8),
-                _SkillRow(
+                _SkillBarRow(
                   label: 'Timing & Technique',
                   level: c.battingBonus,
-                  color: CMTheme.green,
-                  icon: Icons.adjust_rounded,
                   canUpgrade: c.skillPoints > 0 && c.battingBonus < 10,
                   onUpgrade: () => store.upgradeCareerSkill('batting'),
                 ),
-                const SizedBox(height: 8),
-                _SkillRow(
+                const Divider(),
+                _SkillBarRow(
                   label: 'Shot Power',
                   level: c.powerBonus,
-                  color: CMTheme.orange,
-                  icon: Icons.bolt_rounded,
                   canUpgrade: c.skillPoints > 0 && c.powerBonus < 10,
                   onUpgrade: () => store.upgradeCareerSkill('power'),
                 ),
-                const SizedBox(height: 8),
-                _SkillRow(
+                const Divider(),
+                _SkillBarRow(
                   label: 'Bowling Control',
                   level: c.bowlingBonus,
-                  color: CMTheme.cyan,
-                  icon: Icons.sports_baseball_rounded,
                   canUpgrade: c.skillPoints > 0 && c.bowlingBonus < 10,
                   onUpgrade: () => store.upgradeCareerSkill('bowling'),
                 ),
@@ -287,43 +259,44 @@ class CareerScreen extends StatelessWidget {
   }
 }
 
-class _SkillRow extends StatelessWidget {
+class _InlineStat extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _InlineStat({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        children: [
+          Text(value, style: CMTheme.displayStyle(size: 24)),
+          Text(label, style: CMTheme.bodyStyle(size: 11, color: CMTheme.sage)),
+        ],
+      ),
+    );
+  }
+}
+
+class _SkillBarRow extends StatelessWidget {
   final String label;
   final int level;
-  final Color color;
-  final IconData icon;
   final bool canUpgrade;
   final VoidCallback onUpgrade;
 
-  const _SkillRow({
+  const _SkillBarRow({
     required this.label,
     required this.level,
-    required this.color,
-    required this.icon,
     required this.canUpgrade,
     required this.onUpgrade,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: CMTheme.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: CMTheme.border),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(icon, color: color, size: 22),
-          ),
-          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -333,39 +306,44 @@ class _SkillRow extends StatelessWidget {
                     Expanded(
                       child: Text(
                         label,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 13,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: CMTheme.bodyStyle(
+                          size: 14,
+                          weight: FontWeight.w600,
                         ),
                       ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
-                      'LV $level/10',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w900,
-                        color: color,
-                      ),
+                      '$level / 10',
+                      style: CMTheme.bodyStyle(size: 12, color: CMTheme.sage),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(2),
                   child: LinearProgressIndicator(
                     value: level / 10,
-                    minHeight: 7,
-                    color: color,
-                    backgroundColor: CMTheme.surfaceLight,
+                    minHeight: 5,
+                    color: CMTheme.lime,
+                    backgroundColor: CMTheme.surfaceElevated,
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 10),
-          IconButton.filled(
+          const SizedBox(width: 12),
+          IconButton(
             onPressed: canUpgrade ? onUpgrade : null,
-            icon: const Icon(Icons.add_rounded),
+            style: IconButton.styleFrom(
+              backgroundColor: canUpgrade
+                  ? CMTheme.lime
+                  : CMTheme.surfaceElevated,
+              foregroundColor: canUpgrade ? CMTheme.onLime : CMTheme.sage,
+            ),
+            icon: const Icon(Icons.add_rounded, size: 20),
           ),
         ],
       ),

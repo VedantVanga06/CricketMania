@@ -20,7 +20,7 @@ class CreditsPrivacyScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'CricketMania v2.0.0',
+                      'CricketMania Stadium Edition v3.0.0',
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w900,
@@ -34,7 +34,7 @@ class CreditsPrivacyScreen extends StatelessWidget {
                     ),
                     SizedBox(height: 8),
                     Text(
-                      'All team names, crests, characters, stadium illustrations, sound effects, and graphics are original and created specifically for CricketMania.',
+                      'Typography: Barlow Condensed & Barlow (SIL Open Font License 1.1).',
                       style: TextStyle(fontSize: 12, color: CMTheme.textMuted),
                     ),
                   ],

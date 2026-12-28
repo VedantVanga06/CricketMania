@@ -12,7 +12,14 @@ import '../core/gameplay/fielding_sim.dart';
 import '../core/models.dart';
 import 'character_painter.dart';
 
-enum BallPhase { idle, runUp, ballInFlight, postHit, resultPause }
+enum BallPhase {
+  idle,
+  ready, // Explicit ready-to-bat wait state (prevents ambush ball-1 wickets!)
+  runUp,
+  ballInFlight,
+  postHit,
+  resultPause,
+}
 
 class _Particle {
   Offset pos;
@@ -40,10 +47,11 @@ class _FielderState {
   _FielderState(this.homePos) : normPos = homePos, targetPos = homePos;
 }
 
-/// Completely overhauled V2.0 stylized 2.5D arcade cricket Flame renderer.
-/// Uses cached illustrated stadium panoramas, perspective outfield/pitch,
-/// articulated cricket characters, smooth interpolated shot/bowl animations,
-/// synchronized ball trajectories, stump collision physics, and dynamic camera follow.
+/// CricketMania V3 Stadium Edition — 2.5D Flame Gameplay Renderer.
+/// Cohesive dusk/day/sunset turf lighting, natural perspective pitch (NO giant white oval!),
+/// sleek optional crease timing meter (NO cluttered rings around the batsman!),
+/// readable ball speeds, explicit ready-to-bat state, articulated cricket characters,
+/// realistic willow bat, and smooth dynamic camera tracking on big shots.
 class CricketGame extends FlameGame {
   StadiumTheme stadium;
   PitchType pitch;
@@ -54,6 +62,7 @@ class CricketGame extends FlameGame {
   Color batBladeColor;
   Color batGripColor;
   bool reducedMotion;
+  bool timingAssist;
   bool isBowlingMode;
 
   void Function(DeliveryOutcome outcome)? onDeliveryResolved;
@@ -64,12 +73,13 @@ class CricketGame extends FlameGame {
   CricketGame({
     this.stadium = StadiumTheme.nightStadium,
     this.pitch = PitchType.balanced,
-    this.batterJerseyColor = const Color(0xFFFF6B1A),
-    this.batterAccentColor = const Color(0xFFFFC83D),
-    this.bowlerJerseyColor = const Color(0xFF1E88E5),
-    this.bowlerAccentColor = const Color(0xFFFFC83D),
+    this.batterJerseyColor = const Color(0xFF202923),
+    this.batterAccentColor = const Color(0xFFC6F64E),
+    this.bowlerJerseyColor = const Color(0xFF2E4D3E),
+    this.bowlerAccentColor = const Color(0xFFD7AB58),
     String equippedBatId = 'bat_classic',
     this.reducedMotion = false,
+    this.timingAssist = true,
     this.isBowlingMode = false,
     this.onDeliveryResolved,
     this.onReadyForNextBall,
@@ -82,19 +92,17 @@ class CricketGame extends FlameGame {
     _initFielders();
   }
 
-  // Cached stadium backdrop images
   final Map<StadiumTheme, ui.Image> _stadiumImages = {};
   bool _loadingImages = false;
 
-  // Delivery & animation state
   BallPhase phase = BallPhase.idle;
   DeliveryPlan? currentPlan;
   DeliveryOutcome? pendingOutcome;
   double phaseTime = 0.0;
   double totalTime = 0.0;
-  double flightDuration = 0.88;
+  double flightDuration = 1.28;
   bool hasSwung = false;
-  double swingProgress = 0.0; // 0 = idle stance, 0..1 = swing -> follow-through
+  double swingProgress = 0.0;
   ShotDirection lastShotDir = ShotDirection.straight;
   ShotType lastShotType = ShotType.grounded;
   ShotDirection previewAimDir = ShotDirection.straight;
@@ -104,26 +112,22 @@ class CricketGame extends FlameGame {
   double bounceFlash = 0.0;
   bool _bounceSoundFired = false;
 
-  // Dynamic camera tracking on big hits
   Offset _camOffset = Offset.zero;
   double _camZoom = 1.0;
 
-  // Player bowling aim target (normalized -1..1 x, 0.35..0.95 y)
   double bowlingTargetX = 0.0;
   double bowlingTargetY = 0.68;
 
-  // Batting resolution buffer
   DeliveryPlan? _queuedDelivery;
   bool _outcomeDelivered = false;
   bool _isFreeHit = false;
   PlayerData? _batter;
   PlayerData? _bowler;
-  Difficulty _difficulty = Difficulty.pro;
+  Difficulty _difficulty = Difficulty.rookie;
   int _careerBatBonus = 0;
   int _careerPowBonus = 0;
   Random _rng = Random(42);
 
-  // Bounded trails & particles for smooth 60 FPS on budget devices
   final List<Offset> _ballTrail = [];
   final List<_Particle> _particles = [];
   final List<_FielderState> _fielders = [];
@@ -151,7 +155,7 @@ class CricketGame extends FlameGame {
       final frame = await codec.getNextFrame();
       _stadiumImages[theme] = frame.image;
     } catch (_) {
-      // Fallback gradient renderer remains seamless if image is absent.
+      // Seamless gradient fallback if asset load unavailable.
     } finally {
       _loadingImages = false;
     }
@@ -173,6 +177,7 @@ class CricketGame extends FlameGame {
     required String batId,
     required bool reduced,
     required bool bowlingMode,
+    bool? showTimingAssist,
     Color? batterAccent,
     Color? bowlerAccent,
   }) {
@@ -182,6 +187,7 @@ class CricketGame extends FlameGame {
     bowlerJerseyColor = bowlerColor;
     if (batterAccent != null) batterAccentColor = batterAccent;
     if (bowlerAccent != null) bowlerAccentColor = bowlerAccent;
+    if (showTimingAssist != null) timingAssist = showTimingAssist;
     final bat = CosmeticsData.byId(batId);
     batBladeColor = Color(bat.primaryColorHex);
     batGripColor = Color(bat.secondaryColorHex);
@@ -192,6 +198,15 @@ class CricketGame extends FlameGame {
 
   void setPreviewDirection(ShotDirection dir) {
     previewAimDir = dir;
+  }
+
+  /// Places the game into a calm ready-to-bat state so the player is never ambushed.
+  void enterReadyState() {
+    phase = BallPhase.ready;
+    phaseTime = 0.0;
+    hasSwung = false;
+    swingProgress = 0.0;
+    _ballTrail.clear();
   }
 
   void startBattingDelivery({
@@ -227,10 +242,14 @@ class CricketGame extends FlameGame {
       f.chasing = false;
     }
 
-    // Slightly more readable flight pacing on Rookie so newcomers feel great immediately
+    // Readable, responsive flight timings (Rookie genuinely welcoming!)
     final speedNorm = ((plan.speedKph - 75) / 75).clamp(0.0, 1.0);
-    final rookieEase = difficulty == Difficulty.rookie ? 0.14 : 0.0;
-    flightDuration = 1.12 - speedNorm * 0.34 + rookieEase;
+    flightDuration = switch (difficulty) {
+      Difficulty.rookie => 1.44 - speedNorm * 0.24, // 1.20s–1.44s
+      Difficulty.pro => 1.26 - speedNorm * 0.26, // 1.00s–1.26s
+      Difficulty.expert => 1.12 - speedNorm * 0.24, // 0.88s–1.12s
+      Difficulty.legend => 1.02 - speedNorm * 0.22, // 0.80s–1.02s
+    };
 
     phase = BallPhase.runUp;
     phaseTime = 0.0;
@@ -250,7 +269,7 @@ class CricketGame extends FlameGame {
     _bounceSoundFired = false;
     _ballTrail.clear();
     final speedNorm = ((plan.speedKph - 75) / 75).clamp(0.0, 1.0);
-    flightDuration = 1.04 - speedNorm * 0.30;
+    flightDuration = 1.18 - speedNorm * 0.26;
     phase = BallPhase.runUp;
     phaseTime = 0.0;
   }
@@ -264,9 +283,9 @@ class CricketGame extends FlameGame {
     if (plan == null || _batter == null || _bowler == null) return;
 
     final progress = phase == BallPhase.runUp
-        ? -0.35
+        ? -0.30
         : (phaseTime / flightDuration);
-    final deltaSeconds = (progress - 0.90) * flightDuration;
+    final deltaSeconds = (progress - 0.88) * flightDuration;
 
     final rating = BattingEngine.classifyTiming(
       deltaSeconds: deltaSeconds,
@@ -296,7 +315,7 @@ class CricketGame extends FlameGame {
     );
     pendingOutcome = outcome;
 
-    if (progress >= 0.70) {
+    if (progress >= 0.68) {
       _enterPostHit(outcome);
     }
   }
@@ -328,34 +347,33 @@ class CricketGame extends FlameGame {
       stumpBreakAnim = 0.01;
       _spawnBurst(
         Offset(size.x * 0.5, size.y * 0.79),
-        const Color(0xFFFFC83D),
-        22,
+        const Color(0xFFF05D5E),
+        18,
       );
-      if (!reducedMotion) screenShake = 10.0;
+      if (!reducedMotion) screenShake = 8.0;
     } else if (outcome.isSix) {
       _spawnBurst(
         Offset(size.x * 0.5, size.y * 0.30),
-        const Color(0xFFFFC83D),
-        34,
+        const Color(0xFFD7AB58),
+        28,
       );
-      if (!reducedMotion) screenShake = 7.0;
+      if (!reducedMotion) screenShake = 5.5;
     } else if (outcome.isFour) {
       _spawnBurst(
         Offset(size.x * 0.5, size.y * 0.36),
-        const Color(0xFF1AD17F),
-        26,
+        const Color(0xFFC6F64E),
+        22,
       );
-      if (!reducedMotion) screenShake = 4.5;
+      if (!reducedMotion) screenShake = 3.5;
     } else if (outcome.runsOffBat > 0 &&
         outcome.timing == TimingRating.perfect) {
       _spawnBurst(
-        Offset(size.x * 0.5 - 12, size.y * 0.76),
-        const Color(0xFFFFD659),
-        12,
+        Offset(size.x * 0.5 - 10, size.y * 0.76),
+        const Color(0xFFC6F64E),
+        10,
       );
     }
 
-    // Dispatch nearest fielders toward actual landing point
     final hitNorm = Offset(
       sin(outcome.ballAngle) * min(0.95, outcome.ballDistance),
       -cos(outcome.ballAngle) * min(0.95, outcome.ballDistance),
@@ -375,18 +393,16 @@ class CricketGame extends FlameGame {
 
   void _spawnBurst(Offset origin, Color color, int count) {
     final limit = reducedMotion ? (count ~/ 3) : count;
-    for (var i = 0; i < limit && _particles.length < 85; i++) {
+    for (var i = 0; i < limit && _particles.length < 70; i++) {
       final angle = _rng.nextDouble() * 2 * pi;
-      final speed = 70 + _rng.nextDouble() * 220;
+      final speed = 60 + _rng.nextDouble() * 195;
       _particles.add(
         _Particle(
           pos: origin,
-          vel: Offset(cos(angle) * speed, sin(angle) * speed - 65),
-          color: i % 3 == 0
-              ? Colors.white
-              : (i.isEven ? color : const Color(0xFFFF6B1A)),
-          maxLife: 0.45 + _rng.nextDouble() * 0.55,
-          radius: 2.6 + _rng.nextDouble() * 4.2,
+          vel: Offset(cos(angle) * speed, sin(angle) * speed - 55),
+          color: i % 3 == 0 ? const Color(0xFFF3F1E7) : color,
+          maxLife: 0.42 + _rng.nextDouble() * 0.48,
+          radius: 2.2 + _rng.nextDouble() * 3.6,
         ),
       );
     }
@@ -406,13 +422,13 @@ class CricketGame extends FlameGame {
       stumpBreakAnim = min(1.0, stumpBreakAnim + safeDt * 2.4);
     }
     if (bounceFlash > 0) {
-      bounceFlash = max(0.0, bounceFlash - safeDt * 3.4);
+      bounceFlash = max(0.0, bounceFlash - safeDt * 3.2);
     }
     if (screenShake > 0) {
       screenShake = max(0.0, screenShake - safeDt * 25.0);
     }
 
-    // Subtle dynamic camera follow for big hits
+    // Subtle smooth camera follow on boundaries
     var targetCamOffset = Offset.zero;
     var targetCamZoom = 1.0;
     if (!reducedMotion &&
@@ -422,25 +438,23 @@ class CricketGame extends FlameGame {
       if (out.isSix || out.isFour) {
         final t = sin((phaseTime / 1.15).clamp(0.0, 1.0) * pi);
         targetCamOffset = Offset(
-          -sin(out.ballAngle) * 24 * t,
-          (out.isSix ? 28 : 16) * t,
+          -sin(out.ballAngle) * 20 * t,
+          (out.isSix ? 24 : 14) * t,
         );
-        targetCamZoom = 1.0 + (out.isSix ? 0.075 : 0.045) * t;
+        targetCamZoom = 1.0 + (out.isSix ? 0.065 : 0.038) * t;
       }
     }
     _camOffset = Offset.lerp(_camOffset, targetCamOffset, safeDt * 5.0)!;
     _camZoom += (targetCamZoom - _camZoom) * safeDt * 5.0;
 
-    // Particles
     for (var i = _particles.length - 1; i >= 0; i--) {
       final p = _particles[i];
       p.life -= safeDt;
       p.pos += p.vel * safeDt;
-      p.vel = Offset(p.vel.dx * 0.96, p.vel.dy + 260 * safeDt);
+      p.vel = Offset(p.vel.dx * 0.96, p.vel.dy + 250 * safeDt);
       if (p.life <= 0) _particles.removeAt(i);
     }
 
-    // Smooth fielder movement
     for (final f in _fielders) {
       final diff = f.targetPos - f.normPos;
       final dist = diff.distance;
@@ -452,9 +466,10 @@ class CricketGame extends FlameGame {
 
     switch (phase) {
       case BallPhase.idle:
+      case BallPhase.ready:
         break;
       case BallPhase.runUp:
-        if (phaseTime >= 0.48) {
+        if (phaseTime >= 0.56) {
           phase = BallPhase.ballInFlight;
           phaseTime = 0.0;
         }
@@ -469,7 +484,7 @@ class CricketGame extends FlameGame {
             onBallBounce?.call();
           }
         }
-        if (progress >= 0.92 && hasSwung && pendingOutcome != null) {
+        if (progress >= 0.90 && hasSwung && pendingOutcome != null) {
           _enterPostHit(pendingOutcome!);
           break;
         }
@@ -538,7 +553,6 @@ class CricketGame extends FlameGame {
     if (w <= 0 || h <= 0) return;
 
     canvas.save();
-    // Apply camera tracking zoom + shake
     canvas.translate(w * 0.5 + _camOffset.dx, h * 0.5 + _camOffset.dy);
     canvas.scale(_camZoom);
     canvas.translate(-w * 0.5, -h * 0.5);
@@ -551,12 +565,12 @@ class CricketGame extends FlameGame {
     }
 
     _drawStadiumPanoramaAndOutfield(canvas, w, h);
-    _drawAdvertisingBoardsAndRope(canvas, w, h);
+    _drawSubtleFieldMarkings(canvas, w, h);
     _drawPerspectivePitch(canvas, w, h);
     _drawFielders(canvas, w, h);
     _drawBowlingTarget(canvas, w, h);
     _drawFarStumpsAndBowler(canvas, w, h);
-    _drawAimArcAndTimingRing(canvas, w, h);
+    _drawTimingAssistMeter(canvas, w, h);
     _drawBall(canvas, w, h);
     _drawBatsmanAndNearStumps(canvas, w, h);
     _drawParticles(canvas);
@@ -569,17 +583,15 @@ class CricketGame extends FlameGame {
     final bgImg = _stadiumImages[stadium];
 
     if (bgImg != null) {
-      final src = Rect.fromLTWH(
+      final dst = Rect.fromLTWH(0, 0, w, horizonY + h * 0.09);
+      final imgAspect = bgImg.width / bgImg.height;
+      final dstAspect = dst.width / dst.height;
+      Rect drawSrc = Rect.fromLTWH(
         0,
         0,
         bgImg.width.toDouble(),
         bgImg.height.toDouble(),
       );
-      final dst = Rect.fromLTWH(0, 0, w, horizonY + h * 0.08);
-      // Cover fit horizontally so there is never distortion or letterboxing
-      final imgAspect = bgImg.width / bgImg.height;
-      final dstAspect = dst.width / dst.height;
-      Rect drawSrc = src;
       if (imgAspect > dstAspect) {
         final cropW = bgImg.height * dstAspect;
         drawSrc = Rect.fromLTWH(
@@ -604,55 +616,50 @@ class CricketGame extends FlameGame {
         Paint()..filterQuality = FilterQuality.medium,
       );
     } else {
-      // Rich fallback sky & stands (never flat!)
       final skyColors = switch (stadium) {
         StadiumTheme.dayStadium => [
-          const Color(0xFF1A6BBF),
-          const Color(0xFF81C7F5),
+          const Color(0xFF4284B0),
+          const Color(0xFF9AC5DC),
         ],
         StadiumTheme.nightStadium => [
-          const Color(0xFF060C1A),
-          const Color(0xFF182C54),
+          const Color(0xFF101411),
+          const Color(0xFF202923),
         ],
         StadiumTheme.localGround => [
-          const Color(0xFF394366),
-          const Color(0xFFE08C52),
+          const Color(0xFF40443B),
+          const Color(0xFFC2905E),
         ],
       };
       canvas.drawRect(
-        Rect.fromLTWH(0, 0, w, horizonY + 24),
+        Rect.fromLTWH(0, 0, w, horizonY + 28),
         Paint()
           ..shader = LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: skyColors,
-          ).createShader(Rect.fromLTWH(0, 0, w, horizonY + 24)),
-      );
-      canvas.drawRect(
-        Rect.fromLTWH(0, horizonY - 38, w, 58),
-        Paint()..color = const Color(0xFF0F1B33),
+          ).createShader(Rect.fromLTWH(0, 0, w, horizonY + 28)),
       );
     }
 
-    // Blend seamlessly from illustrated stadium grass into perspective outfield
+    // Cohesive natural grass blending straight from the illustrated horizon turf
     final turfColors = switch (stadium) {
       StadiumTheme.dayStadium => [
         const Color(0x00499B3E),
-        const Color(0xFF288D48),
-        const Color(0xFF1E753F),
+        const Color(0xFF2F7E41),
+        const Color(0xFF216131),
       ],
       StadiumTheme.nightStadium => [
-        const Color(0x00124F3A),
-        const Color(0xFF176B4B),
-        const Color(0xFF0B3A29),
+        const Color(0x00243C29),
+        const Color(0xFF23422B),
+        const Color(0xFF162B1D),
       ],
       StadiumTheme.localGround => [
         const Color(0x00487035),
-        const Color(0xFF568A41),
-        const Color(0xFF375C2D),
+        const Color(0xFF4A7138),
+        const Color(0xFF2F4E24),
       ],
     };
-    final fieldRect = Rect.fromLTWH(0, horizonY - 6, w, h - horizonY + 6);
+    final fieldRect = Rect.fromLTWH(0, horizonY - 8, w, h - horizonY + 8);
     canvas.drawRect(
       fieldRect,
       Paint()
@@ -664,32 +671,12 @@ class CricketGame extends FlameGame {
         ).createShader(fieldRect),
     );
 
-    // Subtle atmospheric horizon mist to ground the stands into the grass
-    final mistColor = switch (stadium) {
-      StadiumTheme.dayStadium => const Color(0xFFD6EEFF),
-      StadiumTheme.nightStadium => const Color(0xFF1E3B5E),
-      StadiumTheme.localGround => const Color(0xFFF3B078),
-    };
-    canvas.drawRect(
-      Rect.fromLTWH(0, horizonY - 12, w, 46),
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            mistColor.withValues(alpha: 0.0),
-            mistColor.withValues(alpha: 0.24),
-            mistColor.withValues(alpha: 0.0),
-          ],
-        ).createShader(Rect.fromLTWH(0, horizonY - 12, w, 46)),
-    );
-
-    // Perspective mowing bands radiating toward camera
-    final stripeLight = Paint()..color = Colors.white.withValues(alpha: 0.055);
-    const numRows = 8;
+    // Subtle perspective grass mowing bands
+    final stripeLight = Paint()..color = Colors.white.withValues(alpha: 0.036);
+    const numRows = 9;
     for (var i = 0; i < numRows; i++) {
-      final t0 = pow(i / numRows, 1.45).toDouble();
-      final t1 = pow((i + 1) / numRows, 1.45).toDouble();
+      final t0 = pow(i / numRows, 1.48).toDouble();
+      final t1 = pow((i + 1) / numRows, 1.48).toDouble();
       if (i.isEven) {
         final y0 = horizonY + t0 * (h - horizonY);
         final y1 = horizonY + t1 * (h - horizonY);
@@ -697,61 +684,48 @@ class CricketGame extends FlameGame {
       }
     }
 
-    // Subtle animated floodlight gleam overlay on Night Arena
-    if (stadium == StadiumTheme.nightStadium && !reducedMotion) {
-      final pulse = 0.05 + sin(totalTime * 1.4) * 0.015;
-      canvas.drawCircle(
-        Offset(w * 0.5, horizonY * 0.35),
-        w * 0.55,
-        Paint()..color = const Color(0xFFFFD885).withValues(alpha: pulse),
-      );
-    }
+    // Subtle horizon atmospheric mist for natural depth
+    final mist = switch (stadium) {
+      StadiumTheme.dayStadium => const Color(0xFFD6E6EE),
+      StadiumTheme.nightStadium => const Color(0xFF2A382D),
+      StadiumTheme.localGround => const Color(0xFFE0B482),
+    };
+    canvas.drawRect(
+      Rect.fromLTWH(0, horizonY - 10, w, 40),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            mist.withValues(alpha: 0.0),
+            mist.withValues(alpha: 0.20),
+            mist.withValues(alpha: 0.0),
+          ],
+        ).createShader(Rect.fromLTWH(0, horizonY - 10, w, 40)),
+    );
   }
 
-  void _drawAdvertisingBoardsAndRope(Canvas canvas, double w, double h) {
-    // Illustrated stadium panoramas already include crisp perimeter boards;
-    // draw only the perspective boundary rope & 30-yard circle over the turf.
-
-    // Crisp perspective boundary rope oval kept safely inside the turf
-    final ovalRect = Rect.fromCenter(
-      center: Offset(w * 0.5, h * 0.65),
-      width: w * 0.94,
-      height: h * 0.46,
-    );
-    canvas.drawOval(
-      ovalRect,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4.2
-        ..color = Colors.black.withValues(alpha: 0.22),
-    );
-    canvas.drawOval(
-      ovalRect,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.8
-        ..color = const Color(0xFFF5F8FF).withValues(alpha: 0.78),
-    );
-
-    // 30-yard circle marking
+  /// Replaces the ugly giant white oval with subtle, realistic perspective field lines!
+  void _drawSubtleFieldMarkings(Canvas canvas, double w, double h) {
+    // Faint 30-yard fielding ring nestled gently in perspective
     canvas.drawOval(
       Rect.fromCenter(
-        center: Offset(w * 0.5, h * 0.63),
-        width: w * 0.58,
-        height: h * 0.25,
+        center: Offset(w * 0.5, h * 0.62),
+        width: w * 0.80,
+        height: h * 0.24,
       ),
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
-        ..color = Colors.white.withValues(alpha: 0.30),
+        ..strokeWidth = 1.2
+        ..color = const Color(0xFFF3F1E7).withValues(alpha: 0.22),
     );
   }
 
   void _drawPerspectivePitch(Canvas canvas, double w, double h) {
-    final topW = w * 0.11;
-    final botW = w * 0.38;
+    final topW = w * 0.10;
+    final botW = w * 0.36;
     final topY = h * 0.42;
-    final botY = h * 0.99;
+    final botY = h * 1.02;
 
     final path = Path()
       ..moveTo(w * 0.5 - topW / 2, topY)
@@ -760,35 +734,35 @@ class CricketGame extends FlameGame {
       ..lineTo(w * 0.5 - botW / 2, botY)
       ..close();
 
-    // Soft turf shadow rim around the clay strip
+    // Soft feathered grass edge shadow
     canvas.drawPath(
       path,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 5
-        ..color = Colors.black.withValues(alpha: 0.18),
+        ..strokeWidth = 6
+        ..color = Colors.black.withValues(alpha: 0.16),
     );
 
     final pitchStops = switch (pitch) {
       PitchType.balanced => [
-        const Color(0xFFD5B582),
-        const Color(0xFFE0C597),
-        const Color(0xFFC8A570),
+        const Color(0xFFC2A77B),
+        const Color(0xFFD0B78D),
+        const Color(0xFFB59A6E),
       ],
       PitchType.bouncy => [
-        const Color(0xFFBAC086),
-        const Color(0xFFCBC993),
-        const Color(0xFFADB277),
+        const Color(0xFFA3A978),
+        const Color(0xFFB4B886),
+        const Color(0xFF93996A),
       ],
       PitchType.spinning => [
-        const Color(0xFFC79D68),
-        const Color(0xFFD4AD7A),
-        const Color(0xFFB58955),
+        const Color(0xFFB58E62),
+        const Color(0xFFC49E72),
+        const Color(0xFFA37E54),
       ],
       PitchType.batting => [
-        const Color(0xFFDFC89D),
-        const Color(0xFFEAD7B2),
-        const Color(0xFFD2B788),
+        const Color(0xFFCBB690),
+        const Color(0xFFD9C6A2),
+        const Color(0xFFBDA67E),
       ],
     };
     canvas.drawPath(
@@ -804,70 +778,65 @@ class CricketGame extends FlameGame {
             ),
     );
 
-    // Subtle textured dust/wear patches near good length & bowler footmarks
-    final wearPaint = Paint()
-      ..color = const Color(0xFF8B6B44).withValues(alpha: 0.16);
+    // Subtle rolled clay footmarks & good-length wear patches
+    final wear = Paint()
+      ..color = const Color(0xFF6B5335).withValues(alpha: 0.15);
     canvas.drawOval(
       Rect.fromCenter(
         center: Offset(w * 0.5, h * 0.62),
         width: w * 0.10,
-        height: 14,
+        height: 13,
       ),
-      wearPaint,
+      wear,
     );
     canvas.drawOval(
       Rect.fromCenter(
-        center: Offset(w * 0.5 + 8, h * 0.45),
-        width: w * 0.05,
-        height: 9,
+        center: Offset(w * 0.5 + 8, h * 0.46),
+        width: w * 0.048,
+        height: 8,
       ),
-      wearPaint,
+      wear,
     );
 
-    // Crisp white crease markings (popping + bowling + return creases)
-    final creasePaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.90)
-      ..strokeWidth = 2.2;
-    // Far bowling crease
+    // Crisp painted chalk crease lines
+    final crease = Paint()
+      ..color = const Color(0xFFF3F1E7).withValues(alpha: 0.85)
+      ..strokeWidth = 2.0;
     canvas.drawLine(
-      Offset(w * 0.5 - topW * 0.65, topY + 18),
-      Offset(w * 0.5 + topW * 0.65, topY + 18),
-      creasePaint,
+      Offset(w * 0.5 - topW * 0.66, topY + 18),
+      Offset(w * 0.5 + topW * 0.66, topY + 18),
+      crease,
     );
-    // Near popping crease
-    final nearCreaseY = botY - 118;
+    final nearCreaseY = botY - 140;
     canvas.drawLine(
       Offset(w * 0.5 - botW * 0.56, nearCreaseY),
       Offset(w * 0.5 + botW * 0.56, nearCreaseY),
-      creasePaint..strokeWidth = 2.8,
+      crease..strokeWidth = 2.6,
     );
-    // Return crease ticks
     canvas.drawLine(
       Offset(w * 0.5 - botW * 0.42, nearCreaseY),
-      Offset(w * 0.5 - botW * 0.45, botY - 68),
-      creasePaint..strokeWidth = 2.2,
+      Offset(w * 0.5 - botW * 0.44, botY - 94),
+      crease..strokeWidth = 2.0,
     );
     canvas.drawLine(
       Offset(w * 0.5 + botW * 0.42, nearCreaseY),
-      Offset(w * 0.5 + botW * 0.45, botY - 68),
-      creasePaint,
+      Offset(w * 0.5 + botW * 0.44, botY - 94),
+      crease,
     );
   }
 
   void _drawFielders(Canvas canvas, double w, double h) {
-    final center = Offset(w * 0.5, h * 0.58);
-    final rx = w * 0.44;
-    final ry = h * 0.22;
-
-    // Depth-sort far fielders first
+    final center = Offset(w * 0.5, h * 0.59);
+    final rx = w * 0.42;
+    final ry = h * 0.20;
     final sorted = [..._fielders]
       ..sort((a, b) => a.normPos.dy.compareTo(b.normPos.dy));
     for (final f in sorted) {
       final px = center.dx + f.normPos.dx * rx;
-      final py = max(h * 0.37, center.dy + f.normPos.dy * ry);
-      final depthScale = (0.42 + ((py - h * 0.36) / (h * 0.45)) * 0.38).clamp(
-        0.40,
-        0.80,
+      final py = max(h * 0.39, center.dy + f.normPos.dy * ry);
+      final depthScale = (0.40 + ((py - h * 0.38) / (h * 0.44)) * 0.36).clamp(
+        0.38,
+        0.76,
       );
       CharacterPainter.drawFielder(
         canvas: canvas,
@@ -884,116 +853,105 @@ class CricketGame extends FlameGame {
   void _drawBowlingTarget(Canvas canvas, double w, double h) {
     if (!isBowlingMode) return;
     final pt = _pitchToScreen(bowlingTargetX, bowlingTargetY, w, h);
-    final pulse = 1.0 + sin(totalTime * 6.0) * 0.12;
+    final pulse = 1.0 + sin(totalTime * 5.0) * 0.10;
     canvas.drawOval(
-      Rect.fromCenter(center: pt, width: 38 * pulse, height: 18 * pulse),
-      Paint()..color = const Color(0xFFFF6B1A).withValues(alpha: 0.32),
+      Rect.fromCenter(center: pt, width: 34 * pulse, height: 15 * pulse),
+      Paint()..color = const Color(0xFFC6F64E).withValues(alpha: 0.28),
     );
     canvas.drawOval(
-      Rect.fromCenter(center: pt, width: 38 * pulse, height: 18 * pulse),
+      Rect.fromCenter(center: pt, width: 34 * pulse, height: 15 * pulse),
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.6
-        ..color = const Color(0xFFFF6B1A),
+        ..strokeWidth = 2.0
+        ..color = const Color(0xFFC6F64E),
     );
-    canvas.drawCircle(pt, 4.0, Paint()..color = const Color(0xFFFFC83D));
+    canvas.drawCircle(pt, 3.2, Paint()..color = const Color(0xFFF3F1E7));
   }
 
   void _drawFarStumpsAndBowler(Canvas canvas, double w, double h) {
     final topY = h * 0.42;
-    // Far stumps
-    for (final dx in [-5.5, 0.0, 5.5]) {
+    for (final dx in [-5.0, 0.0, 5.0]) {
       canvas.drawLine(
         Offset(w * 0.5 + dx, topY + 2),
-        Offset(w * 0.5 + dx, topY + 22),
+        Offset(w * 0.5 + dx, topY + 21),
         Paint()
-          ..color = const Color(0xFFFFF4CC)
-          ..strokeWidth = 2.2,
+          ..color = const Color(0xFFEDE2C4)
+          ..strokeWidth = 2.0,
       );
     }
     canvas.drawLine(
-      Offset(w * 0.5 - 6, topY + 1),
-      Offset(w * 0.5 + 6, topY + 1),
+      Offset(w * 0.5 - 5.5, topY + 1),
+      Offset(w * 0.5 + 5.5, topY + 1),
       Paint()
-        ..color = const Color(0xFFFF6B1A)
-        ..strokeWidth = 2.2,
+        ..color = const Color(0xFFD7AB58)
+        ..strokeWidth = 2.0,
     );
 
-    // Animated bowler run-up
     final runT = phase == BallPhase.runUp
-        ? (phaseTime / 0.48).clamp(0.0, 1.0)
+        ? (phaseTime / 0.56).clamp(0.0, 1.0)
         : 1.0;
-    final releasing = phase == BallPhase.ballInFlight && phaseTime < 0.25;
-    final bowlerY = topY + 4 + runT * 26;
+    final releasing = phase == BallPhase.ballInFlight && phaseTime < 0.26;
+    final bowlerY = phase == BallPhase.ready ? topY + 4 : topY + 4 + runT * 24;
     CharacterPainter.drawBowler(
       canvas: canvas,
       basePos: Offset(w * 0.5 + 18, bowlerY),
-      scale: 0.66 + runT * 0.14,
+      scale: 0.64 + (phase == BallPhase.ready ? 0.0 : runT * 0.14),
       jerseyColor: bowlerJerseyColor,
       accentColor: bowlerAccentColor,
-      runProgress: releasing ? phaseTime * 4 : runT,
+      runProgress: releasing
+          ? phaseTime * 4
+          : (phase == BallPhase.ready ? 0.0 : runT),
       releasing: releasing,
     );
   }
 
-  void _drawAimArcAndTimingRing(Canvas canvas, double w, double h) {
-    if (isBowlingMode) return;
-    final center = Offset(w * 0.5, h * 0.78);
-
-    // Subtle directional ground arc preview showing where the shot will go
-    if (phase == BallPhase.idle ||
-        phase == BallPhase.runUp ||
-        phase == BallPhase.ballInFlight) {
-      final aimX = sin(previewAimDir.fieldAngle);
-      final aimY = -cos(previewAimDir.fieldAngle);
-      final end = center + Offset(aimX * 68, aimY * 34);
-      canvas.drawLine(
-        center.translate(0, -10),
-        end.translate(0, -10),
-        Paint()
-          ..color = const Color(0xFFFFC83D).withValues(alpha: 0.35)
-          ..strokeWidth = 3.0
-          ..strokeCap = StrokeCap.round,
-      );
-      canvas.drawCircle(
-        end.translate(0, -10),
-        4.5,
-        Paint()..color = const Color(0xFFFFC83D).withValues(alpha: 0.55),
-      );
-    }
-
+  /// Sleek, unobtrusive horizontal timing meter below the far pitch (only when timingAssist is enabled!).
+  /// Replaces the giant circle cluttering the batsman!
+  void _drawTimingAssistMeter(Canvas canvas, double w, double h) {
+    if (isBowlingMode || !timingAssist) return;
     if (phase != BallPhase.ballInFlight || hasSwung) return;
-    final progress = (phaseTime / flightDuration).clamp(0.0, 1.0);
-    final ideal = 0.90;
-    final close = (progress - ideal).abs() < 0.085;
 
-    // Target sweet-spot ring
-    canvas.drawCircle(
-      center,
-      26,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = close ? 4.0 : 2.8
-        ..color = (close ? const Color(0xFFFFC83D) : const Color(0xFF1AD17F))
-            .withValues(alpha: close ? 0.95 : 0.72),
+    final progress = (phaseTime / flightDuration).clamp(0.0, 1.0);
+    final barW = min(180.0, w * 0.46);
+    final barH = 6.0;
+    final barLeft = (w - barW) / 2;
+    final barTop = h * 0.665;
+
+    // Subtle track
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(barLeft, barTop, barW, barH),
+        const Radius.circular(3),
+      ),
+      Paint()..color = const Color(0xB8101411),
     );
-    // Shrinking approach ring
-    final ringR = 26 + max(0.0, (ideal - progress)) * 84;
+    // Sweet-spot zone near 80%–96%
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(barLeft + barW * 0.78, barTop - 1, barW * 0.18, barH + 2),
+        const Radius.circular(3),
+      ),
+      Paint()..color = const Color(0xFFC6F64E).withValues(alpha: 0.85),
+    );
+    // Moving chalk marker
+    final markerX = barLeft + barW * progress;
+    final inSweetSpot = progress >= 0.78 && progress <= 0.96;
     canvas.drawCircle(
-      center,
-      ringR,
+      Offset(markerX, barTop + barH / 2),
+      inSweetSpot ? 6.5 : 5.0,
       Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = close ? 4.6 : 2.6
-        ..color = close
-            ? const Color(0xFFFFC83D)
-            : Colors.white.withValues(alpha: 0.68),
+        ..color = inSweetSpot
+            ? const Color(0xFFC6F64E)
+            : const Color(0xFFF3F1E7),
     );
   }
 
   void _drawBall(Canvas canvas, double w, double h) {
     final plan = currentPlan;
-    if (plan == null || phase == BallPhase.idle || phase == BallPhase.runUp) {
+    if (plan == null ||
+        phase == BallPhase.idle ||
+        phase == BallPhase.ready ||
+        phase == BallPhase.runUp) {
       return;
     }
 
@@ -1003,7 +961,7 @@ class CricketGame extends FlameGame {
 
     if (phase == BallPhase.ballInFlight) {
       final t = (phaseTime / flightDuration).clamp(0.0, 1.0);
-      final swingCurve = sin(t * pi) * plan.swingAmount * 0.30;
+      final swingCurve = sin(t * pi) * plan.swingAmount * 0.28;
       final bx = plan.targetX * t + swingCurve;
       final screenPt = _pitchToScreen(bx, t, w, h);
 
@@ -1018,33 +976,31 @@ class CricketGame extends FlameGame {
         heightPx = sin(rt * pi) * bouncePeak;
       }
       pos = Offset(screenPt.dx, screenPt.dy - heightPx);
-      radius = 4.2 + t * 6.4;
+      radius = 4.4 + t * 6.4;
       shadowOffset = heightPx;
 
-      // Pitch bounce mark & dust ring
       if (bounceFlash > 0.05) {
         final bp = _pitchToScreen(plan.targetX, plan.targetY, w, h);
         canvas.drawOval(
           Rect.fromCenter(
             center: bp,
-            width: 28 * (1.25 - bounceFlash * 0.35),
-            height: 10,
+            width: 26 * (1.25 - bounceFlash * 0.35),
+            height: 9,
           ),
           Paint()
-            ..color = const Color(0xFFFFF0C4)
-                .withValues(alpha: bounceFlash * 0.62),
+            ..color = const Color(0xFFF3F1E7)
+                .withValues(alpha: bounceFlash * 0.50),
         );
       }
     } else if (phase == BallPhase.postHit && pendingOutcome != null) {
       final out = pendingOutcome!;
       final rawT = (phaseTime / 0.88).clamp(0.0, 1.0);
-      // Slight deceleration curve for realistic ground-shot rolling
       final t = out.isSix ? rawT : Curves.easeOutQuad.transform(rawT);
       final origin = Offset(w * 0.5, h * 0.78);
       final distScale = out.isSix ? 1.32 : min(1.16, out.ballDistance);
       final target = Offset(
         w * 0.5 + sin(out.ballAngle) * w * 0.48 * distScale,
-        h * 0.60 - cos(out.ballAngle) * h * 0.28 * distScale,
+        h * 0.58 - cos(out.ballAngle) * h * 0.30 * distScale,
       );
       final base = Offset.lerp(origin, target, t)!;
       final heightPx = sin(t * pi) * (out.ballApexHeight * 155);
@@ -1056,47 +1012,44 @@ class CricketGame extends FlameGame {
     }
 
     _ballTrail.add(pos);
-    if (_ballTrail.length > 12) _ballTrail.removeAt(0);
+    if (_ballTrail.length > 10) _ballTrail.removeAt(0);
 
-    // Kinetic tapered trail ribbon
     for (var i = 0; i < _ballTrail.length - 1; i++) {
       final frac = (i + 1) / _ballTrail.length;
       final trailColor =
           (pendingOutcome?.isSix == true && phase == BallPhase.postHit)
-          ? const Color(0xFFFFC83D)
+          ? const Color(0xFFD7AB58)
           : (pendingOutcome?.isFour == true && phase == BallPhase.postHit
-                ? const Color(0xFF1AD17F)
-                : const Color(0xFFFF6B1A));
+                ? const Color(0xFFC6F64E)
+                : const Color(0xFFF3F1E7));
       canvas.drawCircle(
         _ballTrail[i],
-        radius * frac * 0.68,
-        Paint()..color = trailColor.withValues(alpha: frac * 0.46),
+        radius * frac * 0.62,
+        Paint()..color = trailColor.withValues(alpha: frac * 0.36),
       );
     }
 
-    // Ground shadow
     canvas.drawOval(
       Rect.fromCenter(
         center: Offset(pos.dx, pos.dy + shadowOffset),
         width: radius * 2.0,
-        height: radius * 0.95,
+        height: radius * 0.90,
       ),
-      Paint()..color = Colors.black.withValues(alpha: 0.30),
+      Paint()..color = Colors.black.withValues(alpha: 0.32),
     );
 
-    // Glossy leather cricket ball with stitched white seam
-    canvas.drawCircle(pos, radius, Paint()..color = const Color(0xFFD92B2B));
+    canvas.drawCircle(pos, radius, Paint()..color = const Color(0xFFC83434));
     canvas.drawLine(
       pos.translate(-radius * 0.65, -radius * 0.35),
       pos.translate(radius * 0.65, radius * 0.35),
       Paint()
-        ..color = Colors.white.withValues(alpha: 0.85)
+        ..color = const Color(0xFFF3F1E7).withValues(alpha: 0.88)
         ..strokeWidth = max(1.0, radius * 0.16),
     );
     canvas.drawCircle(
       pos.translate(-radius * 0.28, -radius * 0.28),
-      radius * 0.32,
-      Paint()..color = Colors.white.withValues(alpha: 0.55),
+      radius * 0.28,
+      Paint()..color = Colors.white.withValues(alpha: 0.45),
     );
   }
 
@@ -1104,10 +1057,9 @@ class CricketGame extends FlameGame {
     final botY = h * 0.89;
     final stumpBaseY = botY - 26;
 
-    // Near stumps & animated tumbling physics on bowled
     final woodPaint = Paint()
-      ..color = const Color(0xFFFFEAB5)
-      ..strokeWidth = 3.8
+      ..color = const Color(0xFFEDE2C4)
+      ..strokeWidth = 3.6
       ..strokeCap = StrokeCap.round;
     if (!stumpsBroken) {
       for (final dx in [-12.0, 0.0, 12.0]) {
@@ -1117,13 +1069,12 @@ class CricketGame extends FlameGame {
           woodPaint,
         );
       }
-      // Orange bails
       canvas.drawLine(
         Offset(w * 0.5 - 13, stumpBaseY - 47),
         Offset(w * 0.5 + 13, stumpBaseY - 47),
         Paint()
-          ..color = const Color(0xFFFF6B1A)
-          ..strokeWidth = 3.4
+          ..color = const Color(0xFFD7AB58)
+          ..strokeWidth = 3.2
           ..strokeCap = StrokeCap.round,
       );
     } else {
@@ -1151,7 +1102,6 @@ class CricketGame extends FlameGame {
       );
     }
 
-    // Articulated hero batsman in front of stumps (behind-keeper camera angle)
     CharacterPainter.drawBatsman(
       canvas: canvas,
       basePos: Offset(w * 0.5 - 24, botY - 22),
@@ -1179,10 +1129,10 @@ class CricketGame extends FlameGame {
   }
 
   Offset _pitchToScreen(double normX, double normY, double w, double h) {
-    final topY = h * 0.40;
+    final topY = h * 0.42;
     final botY = h * 0.81;
-    final topHalfW = w * 0.052;
-    final botHalfW = w * 0.165;
+    final topHalfW = w * 0.050;
+    final botHalfW = w * 0.160;
     final halfW = topHalfW + (botHalfW - topHalfW) * normY;
     return Offset(w * 0.5 + normX * halfW, topY + (botY - topY) * normY);
   }

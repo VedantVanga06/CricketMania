@@ -12,26 +12,22 @@ class TeamBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final primary = Color(team.primaryColorHex);
-    final accent = Color(team.accentColorHex);
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [primary, primary.withValues(alpha: 0.72)],
-        ),
-        border: Border.all(color: accent, width: 2.2),
+        color: primary,
+        border: Border.all(color: CMTheme.border, width: 1.5),
       ),
       alignment: Alignment.center,
       child: Text(
         team.code,
         style: TextStyle(
+          fontFamily: CMTheme.displayFont,
           color: Colors.white,
-          fontWeight: FontWeight.w900,
-          fontSize: size * 0.27,
+          fontWeight: FontWeight.w800,
+          fontSize: size * 0.30,
           letterSpacing: 0.4,
         ),
       ),
@@ -54,10 +50,10 @@ class StatPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       decoration: BoxDecoration(
-        color: CMTheme.surfaceLight,
-        borderRadius: BorderRadius.circular(12),
+        color: CMTheme.surfaceElevated,
+        borderRadius: BorderRadius.circular(CMTheme.radiusSm),
         border: Border.all(color: CMTheme.border),
       ),
       child: Column(
@@ -68,25 +64,19 @@ class StatPill extends StatelessWidget {
             child: Text(
               value,
               maxLines: 1,
-              style: TextStyle(
-                color: color ?? CMTheme.textPrimary,
-                fontSize: 16,
-                fontWeight: FontWeight.w900,
+              style: CMTheme.displayStyle(
+                size: 19,
+                color: color ?? CMTheme.chalk,
               ),
             ),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 1),
           FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
               label,
               maxLines: 1,
-              style: const TextStyle(
-                color: CMTheme.textMuted,
-                fontSize: 9.5,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.4,
-              ),
+              style: CMTheme.labelStyle(size: 9, color: CMTheme.sage),
             ),
           ),
         ],
@@ -102,32 +92,38 @@ class DeliveryChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Color bg = CMTheme.surfaceLight;
-    Color fg = CMTheme.textPrimary;
+    Color bg = CMTheme.surface;
+    Color fg = CMTheme.chalk;
     if (text == 'W') {
-      bg = CMTheme.red;
+      bg = CMTheme.wicket;
       fg = Colors.white;
     } else if (text == '6') {
       bg = CMTheme.gold;
-      fg = const Color(0xFF1A1400);
+      fg = const Color(0xFF141108);
     } else if (text == '4') {
-      bg = CMTheme.green;
-      fg = const Color(0xFF042114);
+      bg = CMTheme.lime;
+      fg = CMTheme.onLime;
     } else if (text.contains('Wd') || text.contains('Nb')) {
-      bg = CMTheme.orange;
-      fg = Colors.white;
+      bg = CMTheme.surfaceElevated;
+      fg = CMTheme.gold;
     }
     return Container(
-      constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-      padding: const EdgeInsets.symmetric(horizontal: 6),
+      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 5),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(color: CMTheme.border.withValues(alpha: 0.7)),
       ),
       alignment: Alignment.center,
       child: Text(
         text,
-        style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w900),
+        style: TextStyle(
+          fontFamily: CMTheme.displayFont,
+          color: fg,
+          fontSize: 13,
+          fontWeight: FontWeight.w800,
+        ),
       ),
     );
   }
@@ -146,12 +142,7 @@ class SectionHeader extends StatelessWidget {
         Expanded(
           child: Text(
             title,
-            style: const TextStyle(
-              color: CMTheme.textPrimary,
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.3,
-            ),
+            style: CMTheme.labelStyle(size: 11, letterSpacing: 1.3),
           ),
         ),
         ?trailing,

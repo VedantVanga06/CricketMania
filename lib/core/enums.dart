@@ -100,10 +100,10 @@ extension DifficultyX on Difficulty {
   };
 
   double get timingWindowScale => switch (this) {
-    Difficulty.rookie => 1.28,
-    Difficulty.pro => 1.0,
-    Difficulty.expert => 0.84,
-    Difficulty.legend => 0.72,
+    Difficulty.rookie => 1.55,
+    Difficulty.pro => 1.12,
+    Difficulty.expert => 0.90,
+    Difficulty.legend => 0.76,
   };
 
   double get aiSkill => switch (this) {

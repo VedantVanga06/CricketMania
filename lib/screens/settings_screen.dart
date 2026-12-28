@@ -6,6 +6,7 @@ import '../services/game_store.dart';
 import 'credits_privacy_screen.dart';
 import 'tutorial_screen.dart';
 
+/// Compact V3 Stadium Edition Settings with grouped rows and subtle separators (zero nested cards!).
 class SettingsScreen extends StatelessWidget {
   final GameStore store;
 
@@ -18,155 +19,184 @@ class SettingsScreen extends StatelessWidget {
       builder: (context, _) {
         final s = store.snapshot.settings;
         return Scaffold(
-          appBar: AppBar(title: const Text('Settings')),
+          backgroundColor: CMTheme.bg,
+          appBar: AppBar(
+            title: Text('SETTINGS', style: CMTheme.displayStyle(size: 24)),
+          ),
           body: SafeArea(
             child: ListView(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
               children: [
-                Card(
-                  child: Column(
-                    children: [
-                      SwitchListTile(
-                        title: const Text('Sound Effects'),
-                        subtitle: const Text(
-                          'Bat cracks, stumps, boundaries & crowd',
-                        ),
-                        value: s.sfxEnabled,
-                        onChanged: (v) =>
-                            store.updateSettings((st) => st.sfxEnabled = v),
-                      ),
-                      SwitchListTile(
-                        title: const Text('Stadium Ambience'),
-                        subtitle: const Text(
-                          'Soft crowd hum during live matches',
-                        ),
-                        value: s.ambienceEnabled,
-                        onChanged: (v) => store.updateSettings(
-                          (st) => st.ambienceEnabled = v,
-                        ),
-                      ),
-                      SwitchListTile(
-                        title: const Text('Haptic Feedback'),
-                        subtitle: const Text(
-                          'Vibration on hits, sixes & wickets',
-                        ),
-                        value: s.hapticsEnabled,
-                        onChanged: (v) =>
-                            store.updateSettings((st) => st.hapticsEnabled = v),
-                      ),
-                      SwitchListTile(
-                        title: const Text('Reduced Motion'),
-                        subtitle: const Text(
-                          'Disables screen shake & reduces particles',
-                        ),
-                        value: s.reducedMotion,
-                        onChanged: (v) =>
-                            store.updateSettings((st) => st.reducedMotion = v),
-                      ),
-                      SwitchListTile(
-                        title: const Text('Left-Handed Controls'),
-                        subtitle: const Text('Flips batting shot button order'),
-                        value: s.leftHandedControls,
-                        onChanged: (v) => store.updateSettings(
-                          (st) => st.leftHandedControls = v,
-                        ),
-                      ),
-                    ],
+                Text('AUDIO & FEEL', style: CMTheme.labelStyle(size: 10.5)),
+                const SizedBox(height: 4),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Sound effects'),
+                  subtitle: const Text(
+                    'Bat contact, stumps, boundaries & crowd',
                   ),
+                  value: s.sfxEnabled,
+                  onChanged: (v) =>
+                      store.updateSettings((st) => st.sfxEnabled = v),
                 ),
-                const SizedBox(height: 12),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Default Difficulty',
-                          style: TextStyle(fontWeight: FontWeight.w800),
+                const Divider(),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Stadium ambience'),
+                  subtitle: const Text('Subtle crowd atmosphere during play'),
+                  value: s.ambienceEnabled,
+                  onChanged: (v) =>
+                      store.updateSettings((st) => st.ambienceEnabled = v),
+                ),
+                const Divider(),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Haptic feedback'),
+                  subtitle: const Text('Vibration on contact, sixes & wickets'),
+                  value: s.hapticsEnabled,
+                  onChanged: (v) =>
+                      store.updateSettings((st) => st.hapticsEnabled = v),
+                ),
+                const Divider(),
+                const SizedBox(height: 18),
+
+                Text(
+                  'GAMEPLAY & ACCESSIBILITY',
+                  style: CMTheme.labelStyle(size: 10.5),
+                ),
+                const SizedBox(height: 4),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Timing assist'),
+                  subtitle: const Text(
+                    'Shows subtle lime timing meter above crease',
+                  ),
+                  value: s.timingAssist,
+                  onChanged: (v) =>
+                      store.updateSettings((st) => st.timingAssist = v),
+                ),
+                const Divider(),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Reduced motion'),
+                  subtitle: const Text(
+                    'Minimizes camera zoom, shake & particles',
+                  ),
+                  value: s.reducedMotion,
+                  onChanged: (v) =>
+                      store.updateSettings((st) => st.reducedMotion = v),
+                ),
+                const Divider(),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Left-handed controls'),
+                  subtitle: const Text('Flips batting shot button order'),
+                  value: s.leftHandedControls,
+                  onChanged: (v) =>
+                      store.updateSettings((st) => st.leftHandedControls = v),
+                ),
+                const Divider(),
+                const SizedBox(height: 16),
+
+                Text(
+                  'DEFAULT DIFFICULTY',
+                  style: CMTheme.labelStyle(size: 10.5),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: Difficulty.values
+                      .map(
+                        (d) => ChoiceChip(
+                          label: Text(d.label),
+                          selected: s.defaultDifficulty == d,
+                          onSelected: (_) => store.updateSettings(
+                            (st) => st.defaultDifficulty = d,
+                          ),
                         ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          children: Difficulty.values
-                              .map(
-                                (d) => ChoiceChip(
-                                  label: Text(d.label),
-                                  selected: s.defaultDifficulty == d,
-                                  onSelected: (_) => store.updateSettings(
-                                    (st) => st.defaultDifficulty = d,
-                                  ),
-                                ),
-                              )
-                              .toList(),
+                      )
+                      .toList(),
+                ),
+                const SizedBox(height: 16),
+
+                Text(
+                  'PREFERRED STADIUM',
+                  style: CMTheme.labelStyle(size: 10.5),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: StadiumTheme.values
+                      .map(
+                        (st) => ChoiceChip(
+                          label: Text(st.label),
+                          selected: s.preferredStadium == st,
+                          onSelected: (_) => store.updateSettings(
+                            (cfg) => cfg.preferredStadium = st,
+                          ),
                         ),
-                        const SizedBox(height: 14),
-                        const Text(
-                          'Preferred Stadium',
-                          style: TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          children: StadiumTheme.values
-                              .map(
-                                (st) => ChoiceChip(
-                                  label: Text(st.label),
-                                  selected: s.preferredStadium == st,
-                                  onSelected: (_) => store.updateSettings(
-                                    (cfg) => cfg.preferredStadium = st,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                        ),
-                      ],
+                      )
+                      .toList(),
+                ),
+                const SizedBox(height: 20),
+
+                const Divider(),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(
+                    Icons.school_outlined,
+                    color: CMTheme.chalk,
+                  ),
+                  title: const Text('Interactive batting drill'),
+                  trailing: const Icon(
+                    Icons.chevron_right_rounded,
+                    color: CMTheme.sage,
+                  ),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => TutorialScreen(store: store),
                     ),
                   ),
                 ),
-                const SizedBox(height: 12),
-                Card(
-                  child: Column(
-                    children: [
-                      ListTile(
-                        leading: const Icon(Icons.school, color: CMTheme.cyan),
-                        title: const Text('Interactive Tutorial'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => TutorialScreen(store: store),
-                          ),
-                        ),
-                      ),
-                      ListTile(
-                        leading: const Icon(
-                          Icons.privacy_tip_outlined,
-                          color: CMTheme.green,
-                        ),
-                        title: const Text('Credits & Privacy'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const CreditsPrivacyScreen(),
-                          ),
-                        ),
-                      ),
-                      ListTile(
-                        leading: const Icon(
-                          Icons.delete_forever,
-                          color: CMTheme.red,
-                        ),
-                        title: const Text(
-                          'Reset All Progress',
-                          style: TextStyle(color: CMTheme.red),
-                        ),
-                        onTap: () => _confirmReset(context),
-                      ),
-                    ],
+                const Divider(),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(
+                    Icons.privacy_tip_outlined,
+                    color: CMTheme.chalk,
+                  ),
+                  title: const Text('Credits & privacy'),
+                  trailing: const Icon(
+                    Icons.chevron_right_rounded,
+                    color: CMTheme.sage,
+                  ),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const CreditsPrivacyScreen(),
+                    ),
                   ),
                 ),
+                const Divider(),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: CMTheme.wicket,
+                  ),
+                  title: Text(
+                    'Reset all progress',
+                    style: CMTheme.bodyStyle(
+                      color: CMTheme.wicket,
+                      weight: FontWeight.w600,
+                    ),
+                  ),
+                  onTap: () => _confirmReset(context),
+                ),
+                const Divider(),
               ],
             ),
           ),
@@ -179,18 +209,20 @@ class SettingsScreen extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: CMTheme.surface,
-        title: const Text('Reset All Progress?'),
+        title: Text('Reset progress?', style: CMTheme.displayStyle(size: 22)),
         content: const Text(
-          'This will permanently erase your career XP, stats, achievements, tournament progress, and profiles on this device.',
+          'This permanently clears career XP, stats, medals, tournament progress, and profiles on this device.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('CANCEL'),
+            child: const Text('Cancel'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: CMTheme.red),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: CMTheme.wicket,
+              foregroundColor: CMTheme.chalk,
+            ),
             onPressed: () async {
               await store.resetAllProgress();
               if (ctx.mounted) Navigator.pop(ctx);

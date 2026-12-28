@@ -223,9 +223,9 @@ class _TutorialScreenState extends State<TutorialScreen> {
                   child: Text(
                     _feedback!,
                     style: TextStyle(
-                      fontSize: 34,
-                      fontWeight: FontWeight.w900,
-                      fontStyle: FontStyle.italic,
+                      fontFamily: CMTheme.displayFont,
+                      fontSize: 36,
+                      fontWeight: FontWeight.w800,
                       color: _feedbackColor,
                       shadows: const [
                         Shadow(blurRadius: 12, color: Colors.black),
@@ -255,8 +255,7 @@ class _TutorialScreenState extends State<TutorialScreen> {
                             child: SportPlayButton(
                               label: 'DRIVE',
                               icon: Icons.sports_cricket_rounded,
-                              colorStart: const Color(0xFF28E391),
-                              colorEnd: const Color(0xFF12A364),
+                              colorStart: CMTheme.surfaceElevated,
                               onPressed: () => _game.triggerShot(
                                 ShotType.grounded,
                                 ShotDirection.straight,

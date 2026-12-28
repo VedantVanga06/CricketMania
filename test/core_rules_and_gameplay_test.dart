@@ -275,7 +275,7 @@ void main() {
           deltaSeconds: 0.075,
           difficulty: Difficulty.pro,
         ),
-        TimingRating.good,
+        TimingRating.perfect,
       );
       expect(
         BattingEngine.classifyTiming(
@@ -286,14 +286,14 @@ void main() {
       );
       expect(
         BattingEngine.classifyTiming(
-          deltaSeconds: -0.18,
+          deltaSeconds: -0.24,
           difficulty: Difficulty.pro,
         ),
         TimingRating.early,
       );
       expect(
         BattingEngine.classifyTiming(
-          deltaSeconds: 0.18,
+          deltaSeconds: 0.24,
           difficulty: Difficulty.pro,
         ),
         TimingRating.late,
@@ -526,6 +526,8 @@ void main() {
           allowExtras: false,
         );
         expect(game.phase, BallPhase.idle);
+        game.enterReadyState();
+        expect(game.phase, BallPhase.ready);
         game.startBattingDelivery(
           plan: plan,
           batter: TeamsData.all[0].players[0],
@@ -536,14 +538,15 @@ void main() {
           careerPowerBonus: 0,
           rng: Random(4),
         );
+        expect(game.flightDuration, greaterThanOrEqualTo(1.20));
         expect(game.phase, BallPhase.runUp);
-        // Advance through runUp (0.48s)
-        for (var i = 0; i < 12; i++) {
+        // Advance through runUp (0.56s)
+        for (var i = 0; i < 14; i++) {
           game.update(0.05);
         }
         expect(game.phase, BallPhase.ballInFlight);
         // Advance close to batting crease and trigger swing
-        for (var i = 0; i < 16; i++) {
+        for (var i = 0; i < 22; i++) {
           game.update(0.05);
         }
         game.triggerShot(ShotType.grounded, ShotDirection.straight);
@@ -656,17 +659,16 @@ void main() {
         final service = PersistenceService();
         final migrated = await service.load();
         expect(migrated.schemaVersion, SaveSnapshot.currentVersion);
-        expect(migrated.schemaVersion, 2);
+        expect(migrated.schemaVersion, 3);
         expect(migrated.career.xp, 850);
         expect(migrated.career.battingBonus, 3);
         expect(migrated.stats.totalMatches, 15);
         expect(migrated.stats.highestInnings, 72);
         expect(migrated.profiles.first.name, 'Vedant');
         expect(migrated.settings.sfxEnabled, isFalse);
-        expect(
-          migrated.settings.ambienceEnabled,
-          isTrue,
-        ); // default populated on v1->v2
+        expect(migrated.settings.ambienceEnabled, isTrue);
+        expect(migrated.settings.timingAssist, isTrue);
+        expect(migrated.settings.defaultDifficulty, Difficulty.expert);
         expect(migrated.settings.leftHandedControls, isTrue);
         expect(migrated.chaseStars['c01'], 3);
         expect(migrated.equippedBatId, 'bat_emerald');
