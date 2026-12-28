@@ -418,6 +418,7 @@ class MatchResultSummary {
 class SettingsState {
   bool sfxEnabled;
   bool musicEnabled;
+  bool ambienceEnabled;
   bool hapticsEnabled;
   bool reducedMotion;
   bool leftHandedControls;
@@ -427,6 +428,7 @@ class SettingsState {
   SettingsState({
     this.sfxEnabled = true,
     this.musicEnabled = false,
+    this.ambienceEnabled = true,
     this.hapticsEnabled = true,
     this.reducedMotion = false,
     this.leftHandedControls = false,
@@ -437,6 +439,7 @@ class SettingsState {
   Map<String, dynamic> toJson() => {
     'sfxEnabled': sfxEnabled,
     'musicEnabled': musicEnabled,
+    'ambienceEnabled': ambienceEnabled,
     'hapticsEnabled': hapticsEnabled,
     'reducedMotion': reducedMotion,
     'leftHandedControls': leftHandedControls,
@@ -447,6 +450,7 @@ class SettingsState {
   factory SettingsState.fromJson(Map<String, dynamic> json) => SettingsState(
     sfxEnabled: json['sfxEnabled'] as bool? ?? true,
     musicEnabled: json['musicEnabled'] as bool? ?? false,
+    ambienceEnabled: json['ambienceEnabled'] as bool? ?? true,
     hapticsEnabled: json['hapticsEnabled'] as bool? ?? true,
     reducedMotion: json['reducedMotion'] as bool? ?? false,
     leftHandedControls: json['leftHandedControls'] as bool? ?? false,

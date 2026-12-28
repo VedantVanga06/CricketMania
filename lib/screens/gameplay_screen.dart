@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app/theme.dart';
 import '../core/data/cosmetics_data.dart';
@@ -14,6 +15,7 @@ import '../core/rules/cricket_rules.dart';
 import '../game/cricket_game.dart';
 import '../services/game_store.dart';
 import '../widgets/cm_widgets.dart';
+import '../widgets/sport_art.dart';
 import 'result_screen.dart';
 
 class GameplayScreen extends StatefulWidget {
@@ -43,11 +45,13 @@ class _GameplayScreenState extends State<GameplayScreen>
   DeliveryType _selectedDelivery = DeliveryType.goodLength;
   DeliveryType? _practiceDelivery;
 
-  String _commentary = 'Get ready! Watch the ring and swing.';
+  String _commentary = 'Eyes on the seam — swing on gold!';
   String? _bannerText;
+  String? _bannerSub;
   Color _bannerColor = CMTheme.gold;
   String? _timingBadge;
   Color _timingColor = CMTheme.green;
+  int _lastMilestone = 0;
 
   InningsState get _activeInnings =>
       _onSecondInnings ? (_innings2 ?? _innings1) : _innings1;
@@ -56,6 +60,9 @@ class _GameplayScreenState extends State<GameplayScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    widget.store.audio.startAmbience();
+
     _rng = Random(widget.config.seed);
     _setupMatch();
 
@@ -64,13 +71,16 @@ class _GameplayScreenState extends State<GameplayScreen>
       stadium: widget.config.stadium,
       pitch: widget.config.pitch,
       batterJerseyColor: jersey,
+      batterAccentColor: Color(widget.config.playerTeam.accentColorHex),
       bowlerJerseyColor: Color(widget.config.opponentTeam.primaryColorHex),
+      bowlerAccentColor: Color(widget.config.opponentTeam.accentColorHex),
       equippedBatId: widget.store.snapshot.equippedBatId,
       reducedMotion: widget.store.snapshot.settings.reducedMotion,
       isBowlingMode: _isBowlingNow,
       onDeliveryResolved: _handleDeliveryResolved,
       onReadyForNextBall: _handleReadyForNextBall,
       onSwingFeedback: _handleSwingFeedback,
+      onBallBounce: widget.store.audio.bounce,
     );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -88,6 +98,7 @@ class _GameplayScreenState extends State<GameplayScreen>
       if (mounted && !_paused && !_matchFinished) {
         setState(() => _paused = true);
         _game.pauseEngine();
+        widget.store.audio.stopAmbience();
       }
     }
   }
@@ -95,6 +106,9 @@ class _GameplayScreenState extends State<GameplayScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.store.audio.stopAmbience();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setSystemUIOverlayStyle(CMTheme.darkOverlay);
     super.dispose();
   }
 
@@ -111,7 +125,6 @@ class _GameplayScreenState extends State<GameplayScreen>
     final maxBalls = c.presetBalls ?? (c.maxOvers * 6);
 
     if (c.presetTarget != null) {
-      // Chase Master / Daily Challenge: start directly at chasing innings
       _innings1 = InningsState(
         battingTeam: c.opponentTeam,
         bowlingTeam: c.playerTeam,
@@ -177,7 +190,6 @@ class _GameplayScreenState extends State<GameplayScreen>
         _onSecondInnings = false;
         _isBowlingNow = true;
       } else {
-        // Sim opposition innings instantly for batting-only chase
         _innings1 = AiOpponent.simulateInnings(
           battingTeam: c.opponentTeam,
           bowlingTeam: c.playerTeam,
@@ -206,7 +218,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     final plan = _practiceDelivery != null
         ? BowlingEngine.createDelivery(
             type: _practiceDelivery!,
-            targetX: (_rng.nextDouble() - 0.5) * 0.55,
+            targetX: (_rng.nextDouble() - 0.5) * 0.50,
             targetY: _practiceDelivery == DeliveryType.yorker
                 ? 0.92
                 : (_practiceDelivery == DeliveryType.bouncer ? 0.39 : 0.68),
@@ -226,9 +238,21 @@ class _GameplayScreenState extends State<GameplayScreen>
             allowExtras: widget.config.mode != GameMode.practice,
           );
 
+    String? preBallHint;
+    if (!innings.isEndless &&
+        innings.ballsRemaining == 1 &&
+        innings.targetRuns != null) {
+      preBallHint = 'LAST BALL';
+    }
+
     setState(() {
       _waitingNextBall = false;
       _timingBadge = null;
+      if (preBallHint != null) {
+        _bannerText = preBallHint;
+        _bannerSub = 'Need ${innings.runsNeeded}';
+        _bannerColor = CMTheme.orange;
+      }
     });
 
     _game.startBattingDelivery(
@@ -310,7 +334,6 @@ class _GameplayScreenState extends State<GameplayScreen>
     final applied = innings.applyOutcome(outcome);
     if (!applied) return;
 
-    // Audio feedback
     if (outcome.isWicket) {
       widget.store.audio.wicket();
     } else if (outcome.isSix) {
@@ -329,36 +352,57 @@ class _GameplayScreenState extends State<GameplayScreen>
     }
 
     String? banner;
+    String? sub;
     Color bColor = CMTheme.gold;
+    final batterRuns = innings.strikerStats.runs;
+
     if (outcome.isWicket) {
-      banner = 'WICKET!';
+      banner = 'OUT!';
+      sub = outcome.dismissalType?.name.toUpperCase() ?? 'WICKET';
       bColor = CMTheme.red;
     } else if (outcome.isSix) {
-      banner = 'SIX! 6';
+      banner = 'SIX!';
+      sub = '+6 HUGE HIT';
       bColor = CMTheme.gold;
     } else if (outcome.isFour) {
-      banner = 'FOUR! 4';
+      banner = 'FOUR!';
+      sub = '+4 BOUNDARY';
       bColor = CMTheme.green;
+    } else if (batterRuns >= 100 && _lastMilestone < 100) {
+      _lastMilestone = 100;
+      banner = 'CENTURY!';
+      sub = '100 UP!';
+      bColor = CMTheme.gold;
+    } else if (batterRuns >= 50 && _lastMilestone < 50) {
+      _lastMilestone = 50;
+      banner = 'FIFTY!';
+      sub = 'HALF CENTURY';
+      bColor = CMTheme.gold;
     } else if (outcome.extraType == ExtraType.wide) {
-      banner = 'WIDE +1';
+      banner = 'WIDE';
+      sub = '+1 EXTRA';
       bColor = CMTheme.orange;
     } else if (outcome.extraType == ExtraType.noBall) {
-      banner = 'NO BALL • FREE HIT';
+      banner = 'NO BALL';
+      sub = 'FREE HIT NEXT';
       bColor = CMTheme.orange;
     }
 
     setState(() {
       _commentary = outcome.commentary;
       _bannerText = banner;
+      _bannerSub = sub;
       _bannerColor = bColor;
     });
   }
 
   void _handleReadyForNextBall() {
     if (!mounted || _matchFinished) return;
-    setState(() => _bannerText = null);
+    setState(() {
+      _bannerText = null;
+      _bannerSub = null;
+    });
 
-    // Practice mode endless
     if (widget.config.mode == GameMode.practice) {
       if (_activeInnings.isComplete) {
         _innings1 = InningsState(
@@ -393,6 +437,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     final c = widget.config;
     final maxBalls = c.presetBalls ?? (c.maxOvers * 6);
     final target = _innings1.totalRuns + 1;
+    _lastMilestone = 0;
 
     if (c.mode == GameMode.passAndPlay) {
       _innings2 = InningsState(
@@ -411,14 +456,16 @@ class _GameplayScreenState extends State<GameplayScreen>
         stadiumTheme: c.stadium,
         pitchType: c.pitch,
         batterColor: Color(c.opponentTeam.primaryColorHex),
+        batterAccent: Color(c.opponentTeam.accentColorHex),
         bowlerColor: Color(c.playerTeam.primaryColorHex),
+        bowlerAccent: Color(c.playerTeam.accentColorHex),
         batId: widget.store.snapshot.equippedBatId,
         reduced: widget.store.snapshot.settings.reducedMotion,
         bowlingMode: false,
       );
       _showInningsBreakDialog(
-        'Innings Break',
-        '${c.playerOneName ?? "Player 1"} scored ${_innings1.scoreString}.\nHand phone to ${c.playerTwoName ?? "Player 2"} — Target: $target',
+        'INNINGS BREAK',
+        '${c.playerOneName ?? "Player 1"} scored ${_innings1.scoreString}.\nPass to ${c.playerTwoName ?? "Player 2"} • Target $target',
         onContinue: _launchNextAiDelivery,
       );
       return;
@@ -437,23 +484,24 @@ class _GameplayScreenState extends State<GameplayScreen>
           _onSecondInnings = true;
           _isBowlingNow = true;
           _waitingNextBall = true;
-          _commentary = 'Defend $target! Aim on the pitch and tap BOWL.';
+          _commentary = 'Defend $target! Tap the pitch to aim.';
         });
         _game.updateVisuals(
           stadiumTheme: c.stadium,
           pitchType: c.pitch,
           batterColor: Color(c.opponentTeam.primaryColorHex),
+          batterAccent: Color(c.opponentTeam.accentColorHex),
           bowlerColor: _resolveBatterJersey(),
+          bowlerAccent: Color(c.playerTeam.accentColorHex),
           batId: widget.store.snapshot.equippedBatId,
           reduced: widget.store.snapshot.settings.reducedMotion,
           bowlingMode: true,
         );
         _showInningsBreakDialog(
-          'Time to Bowl!',
+          'TIME TO BOWL',
           'You posted ${_innings1.scoreString} (${_innings1.oversFormatted} ov).\nDefend $target runs!',
         );
       } else {
-        // Simulate opponent chase automatically for batting-only mode
         _innings2 = AiOpponent.simulateInnings(
           battingTeam: c.opponentTeam,
           bowlingTeam: c.playerTeam,
@@ -478,19 +526,21 @@ class _GameplayScreenState extends State<GameplayScreen>
       setState(() {
         _onSecondInnings = true;
         _isBowlingNow = false;
-        _commentary = 'Chase $target runs in $maxBalls balls!';
+        _commentary = 'Chase $target in $maxBalls balls!';
       });
       _game.updateVisuals(
         stadiumTheme: c.stadium,
         pitchType: c.pitch,
         batterColor: _resolveBatterJersey(),
+        batterAccent: Color(c.playerTeam.accentColorHex),
         bowlerColor: Color(c.opponentTeam.primaryColorHex),
+        bowlerAccent: Color(c.opponentTeam.accentColorHex),
         batId: widget.store.snapshot.equippedBatId,
         reduced: widget.store.snapshot.settings.reducedMotion,
         bowlingMode: false,
       );
       _showInningsBreakDialog(
-        'Your Turn to Bat!',
+        'YOUR TURN TO BAT',
         '${c.opponentTeam.name} posted ${_innings1.scoreString}.\nTarget: $target runs!',
         onContinue: _launchNextAiDelivery,
       );
@@ -506,16 +556,21 @@ class _GameplayScreenState extends State<GameplayScreen>
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        backgroundColor: CMTheme.surface,
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w900)),
-        content: Text(body, style: const TextStyle(color: CMTheme.textMuted)),
+        title: Text(
+          title,
+          style: CMTheme.displayStyle(size: 22, color: CMTheme.gold),
+        ),
+        content: Text(
+          body,
+          style: const TextStyle(color: CMTheme.textMuted, height: 1.4),
+        ),
         actions: [
           ElevatedButton(
             onPressed: () {
               Navigator.pop(ctx);
               onContinue?.call();
             },
-            child: const Text('CONTINUE'),
+            child: const Text('LET\'S GO'),
           ),
         ],
       ),
@@ -525,6 +580,7 @@ class _GameplayScreenState extends State<GameplayScreen>
   Future<void> _finishMatch() async {
     if (_matchFinished) return;
     _matchFinished = true;
+    widget.store.audio.stopAmbience();
 
     final c = widget.config;
     final InningsState playerInn;
@@ -544,8 +600,8 @@ class _GameplayScreenState extends State<GameplayScreen>
       playerInn = _innings2 ?? _innings1;
     }
 
-    final bool isTie = !c.isEndless && playerInn.totalRuns == oppInn.totalRuns;
-    final bool playerWon = c.isEndless
+    final isTie = !c.isEndless && playerInn.totalRuns == oppInn.totalRuns;
+    final playerWon = c.isEndless
         ? playerInn.totalRuns > 0
         : (c.presetTarget != null
               ? playerInn.targetReached
@@ -557,7 +613,7 @@ class _GameplayScreenState extends State<GameplayScreen>
       widget.store.audio.defeat();
     }
 
-    int stars = 0;
+    var stars = 0;
     if (c.mode == GameMode.chaseMaster && playerWon) {
       stars = playerInn.wickets == 0
           ? 3
@@ -573,14 +629,14 @@ class _GameplayScreenState extends State<GameplayScreen>
         c.difficulty.xpMultiplier;
 
     final headline = switch (c.mode) {
-      GameMode.endlessBatting => 'Innings Over: ${playerInn.totalRuns} Runs',
+      GameMode.endlessBatting => '${playerInn.totalRuns} RUNS',
       GameMode.passAndPlay =>
         isTie
-            ? 'Match Tied!'
+            ? 'MATCH TIED!'
             : (playerWon
-                  ? '${c.playerOneName ?? "Player 1"} Wins!'
-                  : '${c.playerTwoName ?? "Player 2"} Wins!'),
-      _ => isTie ? 'Match Tied!' : (playerWon ? 'VICTORY!' : 'DEFEAT'),
+                  ? '${(c.playerOneName ?? "PLAYER 1").toUpperCase()} WINS!'
+                  : '${(c.playerTwoName ?? "PLAYER 2").toUpperCase()} WINS!'),
+      _ => isTie ? 'MATCH TIED!' : (playerWon ? 'MATCH WON!' : 'MATCH LOST'),
     };
 
     final subtitle = switch (c.mode) {
@@ -662,8 +718,10 @@ class _GameplayScreenState extends State<GameplayScreen>
       _paused = !_paused;
       if (_paused) {
         _game.pauseEngine();
+        widget.store.audio.stopAmbience();
       } else {
         _game.resumeEngine();
+        widget.store.audio.startAmbience();
       }
     });
   }
@@ -671,13 +729,26 @@ class _GameplayScreenState extends State<GameplayScreen>
   void _onSwipeDirection(DragEndDetails details) {
     if (_isBowlingNow) return;
     final vx = details.velocity.pixelsPerSecond.dx;
-    if (vx.abs() < 120) return;
+    if (vx.abs() < 110) return;
+    widget.store.audio.swipe();
     setState(() {
       if (vx > 0) {
-        _selectedDir = vx > 550 ? ShotDirection.cut : ShotDirection.cover;
+        _selectedDir = vx > 520 ? ShotDirection.cut : ShotDirection.cover;
       } else {
-        _selectedDir = vx < -550 ? ShotDirection.pull : ShotDirection.onDrive;
+        _selectedDir = vx < -520 ? ShotDirection.pull : ShotDirection.onDrive;
       }
+      _game.setPreviewDirection(_selectedDir);
+    });
+  }
+
+  void _cycleDir(int step) {
+    final dirs = ShotDirection.values;
+    final nextIdx =
+        (dirs.indexOf(_selectedDir) + step + dirs.length) % dirs.length;
+    widget.store.audio.swipe();
+    setState(() {
+      _selectedDir = dirs[nextIdx];
+      _game.setPreviewDirection(_selectedDir);
     });
   }
 
@@ -692,9 +763,10 @@ class _GameplayScreenState extends State<GameplayScreen>
         if (!didPop && !_paused) _togglePause();
       },
       child: Scaffold(
+        backgroundColor: CMTheme.bg,
         body: Stack(
           children: [
-            // Fullscreen Flame 2D Canvas
+            // Fullscreen 2.5D Flame canvas
             Positioned.fill(
               child: GestureDetector(
                 onTap: () {
@@ -707,17 +779,15 @@ class _GameplayScreenState extends State<GameplayScreen>
                     ? (details) {
                         final box = context.findRenderObject() as RenderBox?;
                         if (box == null) return;
-                        final size = box.size;
+                        final s = box.size;
                         final local = details.localPosition;
-                        if (local.dy > size.height * 0.34 &&
-                            local.dy < size.height * 0.78) {
+                        if (local.dy > s.height * 0.36 &&
+                            local.dy < s.height * 0.80) {
                           final nx =
-                              ((local.dx - size.width * 0.5) /
-                                      (size.width * 0.16))
+                              ((local.dx - s.width * 0.5) / (s.width * 0.165))
                                   .clamp(-1.05, 1.05);
                           final ny =
-                              ((local.dy - size.height * 0.35) /
-                                      (size.height * 0.45))
+                              ((local.dy - s.height * 0.40) / (s.height * 0.41))
                                   .clamp(0.35, 0.95);
                           setState(() => _game.setBowlingTarget(nx, ny));
                         }
@@ -727,7 +797,7 @@ class _GameplayScreenState extends State<GameplayScreen>
               ),
             ),
 
-            // Top Scoreboard HUD
+            // Compact TV-Broadcast Scoreboard HUD
             Positioned(
               top: 0,
               left: 0,
@@ -735,98 +805,12 @@ class _GameplayScreenState extends State<GameplayScreen>
               child: SafeArea(
                 bottom: false,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+                  padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: CMTheme.bg.withValues(alpha: 0.88),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: CMTheme.border),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Text(
-                                        '${inn.battingTeam.code} ${inn.scoreString}',
-                                        style: const TextStyle(
-                                          fontSize: 20,
-                                          fontWeight: FontWeight.w900,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        '(${inn.oversFormatted} ov)',
-                                        style: const TextStyle(
-                                          fontSize: 12,
-                                          color: CMTheme.textMuted,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      if (inn.nextBallIsFreeHit) ...[
-                                        const SizedBox(width: 6),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: CMTheme.gold,
-                                            borderRadius: BorderRadius.circular(
-                                              6,
-                                            ),
-                                          ),
-                                          child: const Text(
-                                            'FREE HIT',
-                                            style: TextStyle(
-                                              color: Colors.black,
-                                              fontSize: 9,
-                                              fontWeight: FontWeight.w900,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    inn.targetRuns != null
-                                        ? 'Need ${inn.runsNeeded} off ${inn.ballsRemaining} • RRR ${inn.requiredRunRate.toStringAsFixed(1)}'
-                                        : '${inn.currentStriker.shortName} ${inn.strikerStats.runs}(${inn.strikerStats.balls}) • CRR ${inn.runRate.toStringAsFixed(1)}',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: inn.targetRuns != null
-                                          ? CMTheme.gold
-                                          : CMTheme.green,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              onPressed: _togglePause,
-                              icon: const Icon(
-                                Icons.pause_rounded,
-                                color: Colors.white,
-                              ),
-                              tooltip: 'Pause',
-                            ),
-                          ],
-                        ),
-                      ),
+                      _BroadcastScorebar(innings: inn, onPause: _togglePause),
                       const SizedBox(height: 6),
-                      // Current over chips & commentary
                       Row(
                         children: [
                           Expanded(
@@ -837,7 +821,7 @@ class _GameplayScreenState extends State<GameplayScreen>
                                     .map(
                                       (r) => Padding(
                                         padding: const EdgeInsets.only(
-                                          right: 5,
+                                          right: 4,
                                         ),
                                         child: DeliveryChip(text: r.chipText),
                                       ),
@@ -847,35 +831,46 @@ class _GameplayScreenState extends State<GameplayScreen>
                             ),
                           ),
                           if (widget.config.mode == GameMode.practice)
-                            DropdownButton<DeliveryType?>(
-                              value: _practiceDelivery,
-                              dropdownColor: CMTheme.surface,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: Colors.white,
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
                               ),
-                              underline: const SizedBox.shrink(),
-                              hint: const Text(
-                                'Random Ball',
-                                style: TextStyle(
+                              decoration: BoxDecoration(
+                                color: CMTheme.bg.withValues(alpha: 0.78),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: CMTheme.border),
+                              ),
+                              child: DropdownButton<DeliveryType?>(
+                                value: _practiceDelivery,
+                                dropdownColor: CMTheme.surface,
+                                style: const TextStyle(
                                   fontSize: 11,
-                                  color: CMTheme.gold,
+                                  color: Colors.white,
                                 ),
-                              ),
-                              items: [
-                                const DropdownMenuItem<DeliveryType?>(
-                                  value: null,
-                                  child: Text('Random'),
-                                ),
-                                ...DeliveryType.values.map(
-                                  (d) => DropdownMenuItem<DeliveryType?>(
-                                    value: d,
-                                    child: Text(d.shortLabel),
+                                underline: const SizedBox.shrink(),
+                                isDense: true,
+                                hint: const Text(
+                                  'Mix',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: CMTheme.gold,
                                   ),
                                 ),
-                              ],
-                              onChanged: (v) =>
-                                  setState(() => _practiceDelivery = v),
+                                items: [
+                                  const DropdownMenuItem<DeliveryType?>(
+                                    value: null,
+                                    child: Text('Random Mix'),
+                                  ),
+                                  ...DeliveryType.values.map(
+                                    (d) => DropdownMenuItem<DeliveryType?>(
+                                      value: d,
+                                      child: Text(d.shortLabel),
+                                    ),
+                                  ),
+                                ],
+                                onChanged: (v) =>
+                                    setState(() => _practiceDelivery = v),
+                              ),
                             ),
                         ],
                       ),
@@ -885,12 +880,12 @@ class _GameplayScreenState extends State<GameplayScreen>
               ),
             ),
 
-            // Timing & Celebration Overlay
+            // Kinetic Broadcast Callout Overlay
             if (_bannerText != null || _timingBadge != null)
               Positioned(
-                top: MediaQuery.of(context).size.height * 0.24,
-                left: 0,
-                right: 0,
+                top: MediaQuery.of(context).size.height * 0.21,
+                left: 16,
+                right: 16,
                 child: IgnorePointer(
                   child: Column(
                     children: [
@@ -903,39 +898,68 @@ class _GameplayScreenState extends State<GameplayScreen>
                           decoration: BoxDecoration(
                             color: CMTheme.bg.withValues(alpha: 0.85),
                             borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: _timingColor, width: 1.8),
+                            border: Border.all(color: _timingColor, width: 2),
                           ),
                           child: Text(
                             _timingBadge!,
                             style: TextStyle(
                               color: _timingColor,
                               fontWeight: FontWeight.w900,
+                              fontStyle: FontStyle.italic,
                               fontSize: 13,
-                              letterSpacing: 1.1,
+                              letterSpacing: 1.2,
                             ),
                           ),
                         ),
                       if (_bannerText != null) ...[
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 6),
                         Text(
                           _bannerText!,
+                          textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontSize: 38,
+                            fontSize: 42,
                             fontWeight: FontWeight.w900,
+                            fontStyle: FontStyle.italic,
                             color: _bannerColor,
-                            letterSpacing: 1.5,
+                            letterSpacing: 1.6,
+                            height: 1.0,
                             shadows: const [
-                              Shadow(blurRadius: 16, color: Colors.black87),
+                              Shadow(blurRadius: 18, color: Colors.black),
+                              Shadow(
+                                offset: Offset(0, 3),
+                                color: Colors.black54,
+                              ),
                             ],
                           ),
                         ),
+                        if (_bannerSub != null)
+                          Container(
+                            margin: const EdgeInsets.only(top: 3),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _bannerColor,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              _bannerSub!,
+                              style: const TextStyle(
+                                color: Color(0xFF0A101E),
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.2,
+                              ),
+                            ),
+                          ),
                       ],
                     ],
                   ),
                 ),
               ),
 
-            // Bottom Controls Panel (Batting or Bowling)
+            // Minimal, Uncluttered Bottom Arcade Control Dock
             Positioned(
               left: 0,
               right: 0,
@@ -943,15 +967,15 @@ class _GameplayScreenState extends State<GameplayScreen>
               child: SafeArea(
                 top: false,
                 child: Container(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
                         CMTheme.bg.withValues(alpha: 0.0),
+                        CMTheme.bg.withValues(alpha: 0.65),
                         CMTheme.bg.withValues(alpha: 0.90),
-                        CMTheme.bg,
                       ],
                     ),
                   ),
@@ -963,44 +987,64 @@ class _GameplayScreenState extends State<GameplayScreen>
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 12,
+                          fontSize: 11,
                           color: Colors.white,
                           fontWeight: FontWeight.w700,
+                          shadows: [Shadow(color: Colors.black, blurRadius: 4)],
                         ),
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                       if (!_isBowlingNow) ...[
-                        // Shot direction quick chips
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: ShotDirection.values.map((dir) {
-                              final sel = _selectedDir == dir;
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: ChoiceChip(
-                                  visualDensity: VisualDensity.compact,
-                                  label: Text(
-                                    dir.label,
+                        // Compact aim switcher pill (also swipe screen anytime!)
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            _AimArrowButton(
+                              icon: Icons.chevron_left_rounded,
+                              onTap: () => _cycleDir(1),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: CMTheme.bg.withValues(alpha: 0.80),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: CMTheme.gold.withValues(alpha: 0.65),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.explore_outlined,
+                                    size: 13,
+                                    color: CMTheme.gold,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    _selectedDir.label.toUpperCase(),
                                     style: const TextStyle(
                                       fontSize: 11,
-                                      fontWeight: FontWeight.w700,
+                                      fontWeight: FontWeight.w900,
+                                      color: CMTheme.gold,
+                                      letterSpacing: 0.9,
                                     ),
                                   ),
-                                  selected: sel,
-                                  selectedColor: CMTheme.orange,
-                                  onSelected: (_) =>
-                                      setState(() => _selectedDir = dir),
-                                ),
-                              );
-                            }).toList(),
-                          ),
+                                ],
+                              ),
+                            ),
+                            _AimArrowButton(
+                              icon: Icons.chevron_right_rounded,
+                              onTap: () => _cycleDir(-1),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 8),
-                        // 3 big accessible shot buttons
                         Row(children: _buildShotButtons(leftHanded)),
                       ] else ...[
-                        // Bowling controls
                         SingleChildScrollView(
                           scrollDirection: Axis.horizontal,
                           child: Row(
@@ -1023,22 +1067,15 @@ class _GameplayScreenState extends State<GameplayScreen>
                           ),
                         ),
                         const SizedBox(height: 8),
-                        SizedBox(
-                          width: double.infinity,
-                          child: ElevatedButton.icon(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: CMTheme.cyan,
-                              foregroundColor: const Color(0xFF041A26),
-                              padding: const EdgeInsets.symmetric(vertical: 15),
-                            ),
-                            icon: const Icon(Icons.sports_baseball),
-                            label: Text(
-                              _waitingNextBall
-                                  ? 'BOWL DELIVERY'
-                                  : 'DELIVERING...',
-                            ),
-                            onPressed: _playerBowlBall,
-                          ),
+                        SportPlayButton(
+                          label: _waitingNextBall
+                              ? 'BOWL DELIVERY'
+                              : 'DELIVERING...',
+                          icon: Icons.sports_baseball_rounded,
+                          colorStart: const Color(0xFF39C8FF),
+                          colorEnd: const Color(0xFF0B85D6),
+                          height: 52,
+                          onPressed: _playerBowlBall,
                         ),
                       ],
                     ],
@@ -1051,40 +1088,52 @@ class _GameplayScreenState extends State<GameplayScreen>
             if (_paused)
               Positioned.fill(
                 child: Container(
-                  color: Colors.black.withValues(alpha: 0.76),
+                  color: Colors.black.withValues(alpha: 0.78),
                   child: Center(
                     child: Container(
                       margin: const EdgeInsets.all(28),
-                      padding: const EdgeInsets.all(22),
+                      padding: const EdgeInsets.all(24),
                       decoration: BoxDecoration(
                         color: CMTheme.surface,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: CMTheme.border),
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: CMTheme.orange, width: 1.8),
+                        boxShadow: [
+                          BoxShadow(
+                            color: CMTheme.orange.withValues(alpha: 0.25),
+                            blurRadius: 30,
+                          ),
+                        ],
                       ),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Text(
-                            'PAUSED',
-                            style: TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.w900,
+                          Text(
+                            'TIME OUT',
+                            style: CMTheme.displayStyle(
+                              size: 28,
+                              color: CMTheme.gold,
                             ),
                           ),
-                          const SizedBox(height: 18),
-                          SizedBox(
-                            width: double.infinity,
-                            child: ElevatedButton.icon(
-                              icon: const Icon(Icons.play_arrow),
-                              label: const Text('RESUME'),
-                              onPressed: _togglePause,
+                          const SizedBox(height: 6),
+                          Text(
+                            '${inn.battingTeam.code} ${inn.scoreString} (${inn.oversFormatted} ov)',
+                            style: const TextStyle(
+                              color: CMTheme.textMuted,
+                              fontWeight: FontWeight.w700,
                             ),
+                          ),
+                          const SizedBox(height: 20),
+                          SportPlayButton(
+                            label: 'RESUME',
+                            icon: Icons.play_arrow_rounded,
+                            height: 50,
+                            onPressed: _togglePause,
                           ),
                           const SizedBox(height: 10),
                           SizedBox(
                             width: double.infinity,
                             child: OutlinedButton.icon(
-                              icon: const Icon(Icons.refresh),
+                              icon: const Icon(Icons.refresh_rounded),
                               label: const Text('RESTART MATCH'),
                               onPressed: () {
                                 Navigator.pushReplacement(
@@ -1128,14 +1177,14 @@ class _GameplayScreenState extends State<GameplayScreen>
                               },
                             ),
                           ),
-                          const SizedBox(height: 10),
-                          SizedBox(
-                            width: double.infinity,
-                            child: TextButton(
-                              onPressed: () => Navigator.pop(context),
-                              child: const Text(
-                                'QUIT TO MENU',
-                                style: TextStyle(color: CMTheme.red),
+                          const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: () => Navigator.pop(context),
+                            child: const Text(
+                              'QUIT TO LOBBY',
+                              style: TextStyle(
+                                color: CMTheme.red,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
                           ),
@@ -1154,27 +1203,29 @@ class _GameplayScreenState extends State<GameplayScreen>
   List<Widget> _buildShotButtons(bool leftHanded) {
     final btns = [
       Expanded(
-        child: _ShotButton(
+        child: _ArcadeShotPad(
           label: 'DEFEND',
-          icon: Icons.shield_outlined,
+          icon: Icons.shield_rounded,
           color: CMTheme.cyan,
           onTap: () => _game.triggerShot(ShotType.defensive, _selectedDir),
         ),
       ),
       const SizedBox(width: 8),
       Expanded(
-        child: _ShotButton(
+        flex: 2,
+        child: _ArcadeShotPad(
           label: 'DRIVE',
-          icon: Icons.sports_cricket,
+          icon: Icons.sports_cricket_rounded,
           color: CMTheme.green,
           onTap: () => _game.triggerShot(ShotType.grounded, _selectedDir),
+          emphasized: true,
         ),
       ),
       const SizedBox(width: 8),
       Expanded(
-        child: _ShotButton(
+        child: _ArcadeShotPad(
           label: 'LOFT',
-          icon: Icons.rocket_launch,
+          icon: Icons.rocket_launch_rounded,
           color: CMTheme.orange,
           onTap: () => _game.triggerShot(ShotType.lofted, _selectedDir),
         ),
@@ -1184,41 +1235,190 @@ class _GameplayScreenState extends State<GameplayScreen>
   }
 }
 
-class _ShotButton extends StatelessWidget {
+class _BroadcastScorebar extends StatelessWidget {
+  final InningsState innings;
+  final VoidCallback onPause;
+
+  const _BroadcastScorebar({required this.innings, required this.onPause});
+
+  @override
+  Widget build(BuildContext context) {
+    final teamColor = Color(innings.battingTeam.primaryColorHex);
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xE0070E1C),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+        boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 12)],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Row(
+        children: [
+          // Team color ribbon strip
+          Container(
+            width: 58,
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            color: teamColor,
+            alignment: Alignment.center,
+            child: Text(
+              innings.battingTeam.code,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w900,
+                fontStyle: FontStyle.italic,
+                fontSize: 15,
+                letterSpacing: 0.6,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        innings.scoreString,
+                        style: const TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                      Text(
+                        '${innings.oversFormatted} OV',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: CMTheme.textMuted,
+                        ),
+                      ),
+                      if (innings.nextBallIsFreeHit) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: CMTheme.gold,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: const Text(
+                            'FREE HIT',
+                            style: TextStyle(
+                              fontSize: 8,
+                              fontWeight: FontWeight.w900,
+                              color: Colors.black,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  Text(
+                    innings.targetRuns != null
+                        ? 'NEED ${innings.runsNeeded} OFF ${innings.ballsRemaining}  •  RRR ${innings.requiredRunRate.toStringAsFixed(1)}'
+                        : '${innings.currentStriker.shortName} ${innings.strikerStats.runs}(${innings.strikerStats.balls})  •  CRR ${innings.runRate.toStringAsFixed(1)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: innings.targetRuns != null
+                          ? CMTheme.gold
+                          : CMTheme.green,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          IconButton(
+            onPressed: onPause,
+            icon: const Icon(
+              Icons.pause_rounded,
+              color: Colors.white,
+              size: 22,
+            ),
+            tooltip: 'Pause',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AimArrowButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+
+  const _AimArrowButton({required this.icon, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(20),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(4),
+        child: Icon(icon, color: Colors.white, size: 24),
+      ),
+    );
+  }
+}
+
+class _ArcadeShotPad extends StatelessWidget {
   final String label;
   final IconData icon;
   final Color color;
   final VoidCallback onTap;
+  final bool emphasized;
 
-  const _ShotButton({
+  const _ArcadeShotPad({
     required this.label,
     required this.icon,
     required this.color,
     required this.onTap,
+    this.emphasized = false,
   });
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: color,
+      color: color.withValues(alpha: emphasized ? 0.92 : 0.80),
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Container(
+          padding: EdgeInsets.symmetric(vertical: emphasized ? 13 : 11),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: emphasized ? 0.55 : 0.28),
+              width: 1.4,
+            ),
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, color: Colors.white, size: 22),
-              const SizedBox(height: 3),
+              Icon(icon, color: Colors.white, size: emphasized ? 23 : 20),
+              const SizedBox(height: 2),
               Text(
                 label,
                 style: const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.w900,
+                  fontStyle: FontStyle.italic,
                   fontSize: 12,
-                  letterSpacing: 0.7,
+                  letterSpacing: 0.8,
                 ),
               ),
             ],

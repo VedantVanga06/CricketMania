@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app/theme.dart';
 import '../core/data/achievements_data.dart';
 import '../services/game_store.dart';
+import '../widgets/sport_art.dart';
 
 class AchievementsScreen extends StatelessWidget {
   final GameStore store;
@@ -16,9 +17,11 @@ class AchievementsScreen extends StatelessWidget {
       builder: (context, _) {
         final unlocked = store.snapshot.unlockedAchievements;
         return Scaffold(
+          backgroundColor: CMTheme.bg,
           appBar: AppBar(
             title: Text(
-              'Achievements (${unlocked.length}/${AchievementsData.all.length})',
+              'MEDALS (${unlocked.length}/${AchievementsData.all.length})',
+              style: CMTheme.displayStyle(size: 20),
             ),
           ),
           body: SafeArea(
@@ -30,20 +33,21 @@ class AchievementsScreen extends StatelessWidget {
                 final a = AchievementsData.all[idx];
                 final done = unlocked.contains(a.id);
                 return Container(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: CMTheme.surface,
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(16),
                     border: Border.all(
                       color: done ? CMTheme.gold : CMTheme.border,
+                      width: done ? 1.5 : 1.0,
                     ),
                   ),
                   child: Row(
                     children: [
-                      Icon(
-                        done ? Icons.military_tech : Icons.lock_outline,
-                        color: done ? CMTheme.gold : CMTheme.textMuted,
-                        size: 30,
+                      AchievementMedal(
+                        unlocked: done,
+                        icon: Icons.star_rounded,
+                        size: 42,
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -53,7 +57,8 @@ class AchievementsScreen extends StatelessWidget {
                             Text(
                               a.title,
                               style: TextStyle(
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 14,
                                 color: done
                                     ? CMTheme.textPrimary
                                     : CMTheme.textMuted,
@@ -69,12 +74,23 @@ class AchievementsScreen extends StatelessWidget {
                           ],
                         ),
                       ),
-                      Text(
-                        '+${a.xpReward} XP',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          color: done ? CMTheme.green : CMTheme.textMuted,
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: (done ? CMTheme.green : CMTheme.surfaceLight)
+                              .withValues(alpha: done ? 0.2 : 1.0),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '+${a.xpReward} XP',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w900,
+                            color: done ? CMTheme.green : CMTheme.textMuted,
+                          ),
                         ),
                       ),
                     ],
