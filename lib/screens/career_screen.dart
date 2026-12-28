@@ -33,9 +33,6 @@ class CareerScreen extends StatelessWidget {
         final jerseyCosmetic = CosmeticsData.byId(
           store.snapshot.equippedJerseyId,
         );
-        final jPrimary = jerseyCosmetic.id == 'jersey_team'
-            ? Color(team.primaryColorHex)
-            : Color(jerseyCosmetic.primaryColorHex);
         final jAccent = jerseyCosmetic.id == 'jersey_team'
             ? Color(team.accentColorHex)
             : Color(jerseyCosmetic.secondaryColorHex);
@@ -53,10 +50,20 @@ class CareerScreen extends StatelessWidget {
                 // Player Journey Header (Avatar + Rank + XP)
                 Row(
                   children: [
-                    PlayerAvatar(
-                      jerseyColor: jPrimary,
-                      accentColor: jAccent,
-                      size: 84,
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        border: Border(
+                          bottom: BorderSide(color: jAccent, width: 2),
+                        ),
+                      ),
+                      child: Image.asset(
+                        'assets/images/career_portrait.jpg',
+                        width: 88,
+                        height: 96,
+                        fit: BoxFit.cover,
+                        cacheWidth: 264,
+                        semanticLabel: 'Cricket player wearing a helmet',
+                      ),
                     ),
                     const SizedBox(width: 14),
                     Expanded(

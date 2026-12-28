@@ -133,6 +133,7 @@ class DeliveryOutcome {
   final double ballAngle; // radians
   final double ballDistance; // normalized 0..1.35 (>=1.0 is boundary)
   final double ballApexHeight; // normalized 0..1.0
+  final int? fielderIndex;
   final bool wasCaught;
   final String commentary;
   final bool isFreeHitDelivery;
@@ -152,6 +153,7 @@ class DeliveryOutcome {
     required this.ballAngle,
     required this.ballDistance,
     required this.ballApexHeight,
+    this.fielderIndex,
     this.wasCaught = false,
     required this.commentary,
     this.isFreeHitDelivery = false,
@@ -331,6 +333,7 @@ class MatchConfig {
   final int? presetBalls;
   final int seed;
   final String? scenarioId;
+  final String? dailyDateKey;
   final String? titleOverride;
   final String? playerOneName;
   final String? playerTwoName;
@@ -353,12 +356,40 @@ class MatchConfig {
     this.presetBalls,
     required this.seed,
     this.scenarioId,
+    this.dailyDateKey,
     this.titleOverride,
     this.playerOneName,
     this.playerTwoName,
     this.tournamentFixtureIndex,
     this.isEndless = false,
   });
+
+  MatchConfig newAttempt() {
+    final attempt = DateTime.now().microsecondsSinceEpoch;
+    return MatchConfig(
+      matchId: 'm_$attempt',
+      mode: mode,
+      playerTeam: playerTeam,
+      opponentTeam: opponentTeam,
+      maxOvers: maxOvers,
+      maxWickets: maxWickets,
+      difficulty: difficulty,
+      format: format,
+      pitch: pitch,
+      stadium: stadium,
+      playerBatsFirst: playerBatsFirst,
+      presetTarget: presetTarget,
+      presetBalls: presetBalls,
+      seed: mode == GameMode.dailyChallenge ? seed : attempt,
+      scenarioId: scenarioId,
+      dailyDateKey: dailyDateKey,
+      titleOverride: titleOverride,
+      playerOneName: playerOneName,
+      playerTwoName: playerTwoName,
+      tournamentFixtureIndex: tournamentFixtureIndex,
+      isEndless: isEndless,
+    );
+  }
 }
 
 class MatchResultSummary {
@@ -384,6 +415,7 @@ class MatchResultSummary {
   final String playerTeamName;
   final String opponentTeamName;
   final String? scenarioId;
+  final String? dailyDateKey;
   final int? tournamentFixtureIndex;
   final bool playerBattedFirst;
 
@@ -410,6 +442,7 @@ class MatchResultSummary {
     required this.playerTeamName,
     required this.opponentTeamName,
     this.scenarioId,
+    this.dailyDateKey,
     this.tournamentFixtureIndex,
     this.playerBattedFirst = true,
   });

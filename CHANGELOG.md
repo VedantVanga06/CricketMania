@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.0.0] — On the Pitch
+
+- Shared delivery trajectory for bounce, swing, timing feedback and contact. Bowled dismissals depend on the ball reaching the stumps, and the first ball waits for the player in every difficulty.
+- Timed bowling release and depth-correct pitch aiming. AI bats to line and length, and delivery feedback shows pace, actual length and line.
+- Fielder reach determines interception and catches. Running, return throws, keeper movement, bails and field markings use the pitch view. Stadium geometry is cached and visual effects no longer advance match randomness.
+- Fixed partial-over chase limits, protected deliveries, daily replays, tournament ties and all-out NRR. Added equipment eligibility checks, personal best and career promotion notices, new portrait art and a Locker lighting pass.
+
 ## [3.0.0] - 2026-12-28 (Feature Branch Preview — Stadium Edition)
 
 ### Visual Identity & Art Overhaul

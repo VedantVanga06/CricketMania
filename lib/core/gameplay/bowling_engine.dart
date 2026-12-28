@@ -2,6 +2,7 @@ import 'dart:math';
 
 import '../enums.dart';
 import '../models.dart';
+import 'delivery_trajectory.dart';
 
 class BowlingEngine {
   /// Builds a realistic delivery plan from chosen type, target marker, pitch & difficulty.
@@ -15,20 +16,21 @@ class BowlingEngine {
     required int careerBowlingBonus,
     required Random rng,
     bool allowExtras = true,
+    double? releaseQuality,
   }) {
     final skill = ((bowler.bowling + careerBowlingBonus * 1.1) / 100.0).clamp(
       0.4,
       0.99,
     );
-    final jitter = (1.0 - skill) * 0.18 + (rng.nextDouble() - 0.5) * 0.08;
-    final actualX = (targetX + (rng.nextDouble() - 0.5) * jitter).clamp(
+    final quality = (releaseQuality ?? 1.0).clamp(0.0, 1.0);
+    final executionError = (1 - quality) * 0.56;
+    final jitter = (1.0 - skill) * 0.18 + executionError;
+    final actualX = (targetX + (rng.nextDouble() * 2 - 1) * jitter).clamp(
       -1.18,
       1.18,
     );
-    final actualY = (targetY + (rng.nextDouble() - 0.5) * jitter * 0.5).clamp(
-      0.32,
-      0.98,
-    );
+    final actualY = (targetY + (rng.nextDouble() * 2 - 1) * jitter * 0.36)
+        .clamp(0.32, 0.95);
 
     final baseSpeed = _baseSpeedForType(type) * difficulty.speedMultiplier;
     final pitchSpeedMod = pitch == PitchType.bouncy
@@ -45,12 +47,19 @@ class BowlingEngine {
     }
     if (pitch == PitchType.bouncy && !type.isSpin) swing *= 1.22;
 
-    final length = _classifyLength(actualY, type);
-    final line = _classifyLine(actualX);
+    final length = classifyLength(actualY);
+    final atCrease = DeliveryTrajectory.creaseLine(actualX, swing);
+    final line = classifyLine(atCrease);
 
+    final isNoBall =
+        allowExtras &&
+        (releaseQuality == null
+            ? rng.nextDouble() < 0.018
+            : releaseQuality < 0.10);
     final isWide =
-        allowExtras && (actualX.abs() > 0.94) && rng.nextDouble() < 0.7;
-    final isNoBall = allowExtras && !isWide && rng.nextDouble() < 0.025;
+        allowExtras &&
+        !isNoBall &&
+        atCrease.abs() > DeliveryTrajectory.wideLine;
 
     return DeliveryPlan(
       type: type,
@@ -87,9 +96,9 @@ class BowlingEngine {
     _ => 0.08,
   };
 
-  static DeliveryLength _classifyLength(double y, DeliveryType type) {
-    if (type == DeliveryType.yorker || y >= 0.89) return DeliveryLength.yorker;
-    if (type == DeliveryType.bouncer || y <= 0.44) {
+  static DeliveryLength classifyLength(double y) {
+    if (y >= 0.89) return DeliveryLength.yorker;
+    if (y <= 0.44) {
       return DeliveryLength.bouncer;
     }
     if (y >= 0.76) return DeliveryLength.full;
@@ -97,12 +106,12 @@ class BowlingEngine {
     return DeliveryLength.short;
   }
 
-  static DeliveryLine _classifyLine(double x) {
-    if (x >= 0.90) return DeliveryLine.wideOff;
-    if (x >= 0.35) return DeliveryLine.outsideOff;
+  static DeliveryLine classifyLine(double x) {
+    if (x >= DeliveryTrajectory.wideLine) return DeliveryLine.wideOff;
+    if (x >= 0.36) return DeliveryLine.outsideOff;
     if (x >= 0.12) return DeliveryLine.offStump;
     if (x > -0.12) return DeliveryLine.middle;
-    if (x > -0.45) return DeliveryLine.legStump;
+    if (x > -DeliveryTrajectory.wideLine) return DeliveryLine.legStump;
     return DeliveryLine.wideLeg;
   }
 }

@@ -1,10 +1,13 @@
 import 'package:cricketmania/app/theme.dart';
+import 'package:cricketmania/core/data/teams_data.dart';
 import 'package:cricketmania/core/enums.dart';
+import 'package:cricketmania/core/models.dart';
 import 'package:cricketmania/screens/achievements_screen.dart';
 import 'package:cricketmania/screens/app_shell.dart';
 import 'package:cricketmania/screens/career_screen.dart';
 import 'package:cricketmania/screens/cosmetics_screen.dart';
 import 'package:cricketmania/screens/daily_challenge_screen.dart';
+import 'package:cricketmania/screens/gameplay_screen.dart';
 import 'package:cricketmania/screens/main_menu_screen.dart';
 import 'package:cricketmania/screens/match_config_screen.dart';
 import 'package:cricketmania/screens/mode_select_screen.dart';
@@ -23,6 +26,66 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
   });
+
+  testWidgets(
+    'all nine match configurations mount at 320px and pause on backgrounding',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 690);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final store = GameStore();
+      await store.init();
+      await store.updateSettings((s) {
+        s.sfxEnabled = false;
+        s.hapticsEnabled = false;
+        s.reducedMotion = true;
+      });
+      for (final mode in GameMode.values) {
+        final chasing =
+            mode == GameMode.chaseMaster || mode == GameMode.dailyChallenge;
+        await tester.pumpWidget(
+          _wrap(
+            GameplayScreen(
+              key: ValueKey(mode),
+              store: store,
+              config: MatchConfig(
+                matchId: mode.name,
+                mode: mode,
+                maxOvers: 1,
+                maxWickets: mode == GameMode.endlessBatting ? 1 : 2,
+                seed: 5,
+                playerTeam: TeamsData.all.first,
+                opponentTeam: TeamsData.all[1],
+                difficulty: Difficulty.rookie,
+                playerBatsFirst: !chasing,
+                presetTarget: chasing ? 12 : null,
+                presetBalls: chasing ? 5 : null,
+                isEndless:
+                    mode == GameMode.endlessBatting ||
+                    mode == GameMode.practice,
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(find.text('READY TO BAT'), findsOneWidget, reason: mode.name);
+        expect(tester.takeException(), isNull, reason: mode.name);
+      }
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(find.text('RESUME'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(find.text('RESUME'), findsOneWidget);
+      await tester.tap(find.text('RESUME'));
+      await tester.pump();
+      expect(find.text('READY TO BAT'), findsOneWidget);
+      expect(find.text('RESUME'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      store.dispose();
+    },
+  );
 
   test('Stadium Edition theme uses charcoal-forest and lime tokens', () {
     final t = CMTheme.build();

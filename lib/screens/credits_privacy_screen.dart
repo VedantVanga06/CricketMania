@@ -20,7 +20,7 @@ class CreditsPrivacyScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'CricketMania Stadium Edition v3.0.0',
+                      'CricketMania Stadium Edition v4.0.0',
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w900,

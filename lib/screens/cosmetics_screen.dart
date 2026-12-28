@@ -130,8 +130,18 @@ class _CosmeticsScreenState extends State<CosmeticsScreen> {
                     child: Column(
                       children: [
                         Expanded(
-                          child: Center(
-                            child: _buildHeroPreview(focused, store),
+                          child: DecoratedBox(
+                            decoration: const BoxDecoration(
+                              gradient: RadialGradient(
+                                radius: 0.62,
+                                colors: [Color(0xFF273A29), Color(0xFF101411)],
+                              ),
+                            ),
+                            child: SizedBox.expand(
+                              child: Center(
+                                child: _buildHeroPreview(focused, store),
+                              ),
+                            ),
                           ),
                         ),
                         const SizedBox(height: 12),

@@ -22,6 +22,8 @@ class CharacterPainter {
     required double swingProgress,
     required double idleTime,
     bool isLeftSide = false,
+    Offset? contact,
+    double runnerStride = 0,
   }) {
     final s = scale;
     final breathe = sin(idleTime * 2.6) * 1.2 * s;
@@ -33,9 +35,7 @@ class CharacterPainter {
         width: 66 * s,
         height: 14 * s,
       ),
-      Paint()
-        ..color = Colors.black.withValues(alpha: 0.42)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+      Paint()..color = const Color(0x3B07100A),
     );
 
     canvas.save();
@@ -67,8 +67,14 @@ class CharacterPainter {
     _drawLegWithPad(
       canvas: canvas,
       hip: pelvis.translate(8.5 * s, 0),
-      knee: Offset(15 * s + leanX * 0.2, -26 * s + crouchY * 0.4),
-      ankle: Offset(16 * s, -4 * s),
+      knee: Offset(
+        (15 + runnerStride * 7) * s + leanX * 0.2,
+        -26 * s + crouchY * 0.4,
+      ),
+      ankle: Offset(
+        (16 + runnerStride * 14) * s,
+        (-4 - max(0, runnerStride) * 7) * s,
+      ),
       s: s,
       trouserColor: const Color(0xFFDDDFDA),
       padColor: const Color(0xFFECEAE0),
@@ -82,8 +88,14 @@ class CharacterPainter {
     _drawLegWithPad(
       canvas: canvas,
       hip: pelvis.translate(-8.5 * s, 0),
-      knee: Offset(-11.5 * s + strideX * 0.5, -25 * s + crouchY * 0.5),
-      ankle: Offset(-12.5 * s + strideX, -3 * s),
+      knee: Offset(
+        (-11.5 - runnerStride * 7) * s + strideX * 0.5,
+        -25 * s + crouchY * 0.5,
+      ),
+      ankle: Offset(
+        (-12.5 - runnerStride * 14) * s + strideX,
+        (-3 + min(0, runnerStride) * 7) * s,
+      ),
       s: s,
       trouserColor: const Color(0xFFECEAE0),
       padColor: const Color(0xFFF3F1E7),
@@ -240,8 +252,28 @@ class CharacterPainter {
         targetHand = Offset(-dirFactor * 15 * s, -61 * s + crouchY);
     }
 
-    final hands = Offset.lerp(stanceHand, targetHand, swingEase)!;
-    final batAngle = lerpDouble(0.28, targetAngle, swingEase);
+    final through = swingProgress <= 0.42
+        ? 0.0
+        : sin(((swingProgress - 0.42) / 0.58).clamp(0.0, 1.0) * pi);
+    final impactAngle = shotType == ShotType.defensive
+        ? -0.20
+        : (shotDir == ShotDirection.pull || shotDir == ShotDirection.hook
+              ? -1.30
+              : -0.62);
+    final impactBlend = contact == null
+        ? 0.0
+        : (1 - (swingProgress - 0.42).abs() * 5).clamp(0.0, 1.0);
+    final batAngle = lerpDouble(
+      lerpDouble(0.28, impactAngle, swingEase),
+      targetAngle,
+      through,
+    );
+    final reach = Offset(-sin(batAngle), cos(batAngle)) * (33 * s);
+    final hands = Offset.lerp(
+      Offset.lerp(stanceHand, targetHand, max(swingEase, through))!,
+      contact == null ? stanceHand : contact - basePos - reach,
+      impactBlend,
+    )!;
 
     _drawArm(
       canvas,
@@ -383,17 +415,7 @@ class CharacterPainter {
       const Color(0xFFCFD3CD),
     );
 
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: Offset(0, -34 * s + bob),
-          width: 18 * s,
-          height: 22 * s,
-        ),
-        Radius.circular(6 * s),
-      ),
-      Paint()..color = jerseyColor,
-    );
+    _shirt(canvas, s, bob, jerseyColor, accentColor, -43);
     canvas.drawRect(
       Rect.fromCenter(
         center: Offset(0, -35 * s + bob),
@@ -435,10 +457,15 @@ class CharacterPainter {
     required Color accentColor,
     required bool chasing,
     required double phase,
+    bool keeping = false,
+    double catchPose = 0,
+    double throwPose = 0,
   }) {
     final s = scale;
     final stride = chasing ? sin(phase * 14) : 0.0;
-    final bob = chasing ? stride.abs() * -2.2 * s : sin(phase * 2.4) * 0.8 * s;
+    final bob =
+        (chasing ? stride.abs() * -2.2 * s : sin(phase * 2.4) * 0.8 * s) +
+        (keeping ? 8 * s : 0.0);
 
     canvas.drawOval(
       Rect.fromCenter(
@@ -454,28 +481,18 @@ class CharacterPainter {
     _drawSimpleLimb(
       canvas,
       Offset(-3.6 * s, -19 * s + bob),
-      Offset(-5.5 * s + stride * 5.2 * s, -1 * s),
+      Offset((keeping ? -10.0 : -5.5) * s + stride * 5.2 * s, -1 * s),
       4.2 * s,
       const Color(0xFFDDDFDA),
     );
     _drawSimpleLimb(
       canvas,
       Offset(3.6 * s, -19 * s + bob),
-      Offset(5.5 * s - stride * 5.2 * s, -1 * s),
+      Offset((keeping ? 10.0 : 5.5) * s - stride * 5.2 * s, -1 * s),
       4.2 * s,
       const Color(0xFFCFD3CD),
     );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: Offset(0, -28 * s + bob),
-          width: 15 * s,
-          height: 18 * s,
-        ),
-        Radius.circular(5 * s),
-      ),
-      Paint()..color = jerseyColor,
-    );
+    _shirt(canvas, s * 0.82, bob, jerseyColor, accentColor, -43);
     canvas.drawLine(
       Offset(-6 * s, -28 * s + bob),
       Offset(6 * s, -28 * s + bob),
@@ -483,18 +500,33 @@ class CharacterPainter {
         ..color = accentColor
         ..strokeWidth = 2.2 * s,
     );
-    final armLift = chasing ? -8.5 * s : 2 * s;
+    final armLift =
+        (keeping
+                ? 10.0
+                : chasing
+                ? -4.0
+                : 2.0) *
+            s -
+        catchPose * 25 * s;
+    final leftGlove = Offset(
+      -12 * s + catchPose * 8 * s,
+      -26 * s + bob + armLift,
+    );
+    final rightGlove = Offset(
+      12 * s - catchPose * 8 * s + throwPose * 11 * s,
+      -26 * s + bob + armLift - throwPose * 18 * s,
+    );
     _drawSimpleLimb(
       canvas,
       Offset(-7 * s, -34 * s + bob),
-      Offset(-12 * s, -26 * s + bob + armLift),
+      leftGlove,
       3.0 * s,
       const Color(0xFFC8946D),
     );
     _drawSimpleLimb(
       canvas,
       Offset(7 * s, -34 * s + bob),
-      Offset(12 * s, -26 * s + bob + armLift),
+      rightGlove,
       3.0 * s,
       const Color(0xFFC8946D),
     );
@@ -510,7 +542,53 @@ class CharacterPainter {
       true,
       Paint()..color = accentColor,
     );
+    if (keeping) {
+      final leather = Paint()..color = const Color(0xFFDCC69F);
+      canvas.drawCircle(leftGlove, 4.5 * s, leather);
+      canvas.drawCircle(rightGlove, 4.5 * s, leather);
+    }
     canvas.restore();
+  }
+
+  static void _shirt(
+    Canvas canvas,
+    double s,
+    double bob,
+    Color jersey,
+    Color trim,
+    double shoulder,
+  ) {
+    final top = shoulder * s + bob;
+    final silhouette = Path()
+      ..moveTo(-5 * s, top)
+      ..quadraticBezierTo(0, top + 3 * s, 5 * s, top)
+      ..lineTo(11 * s, top + 4 * s)
+      ..lineTo(9 * s, top + 10 * s)
+      ..lineTo(6 * s, top + 9 * s)
+      ..lineTo(6.5 * s, top + 22 * s)
+      ..lineTo(-6.5 * s, top + 22 * s)
+      ..lineTo(-6 * s, top + 9 * s)
+      ..lineTo(-9 * s, top + 10 * s)
+      ..lineTo(-11 * s, top + 4 * s)
+      ..close();
+    canvas.drawPath(
+      silhouette,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [
+            Color.lerp(jersey, Colors.white, 0.23)!,
+            jersey,
+            Color.lerp(jersey, const Color(0xFF111611), 0.48)!,
+          ],
+        ).createShader(Rect.fromLTWH(-11 * s, top, 22 * s, 22 * s)),
+    );
+    canvas.drawLine(
+      Offset(-5 * s, top + s),
+      Offset(5 * s, top + s),
+      Paint()
+        ..color = trim
+        ..strokeWidth = 1.1 * s,
+    );
   }
 
   static void _drawLegWithPad({

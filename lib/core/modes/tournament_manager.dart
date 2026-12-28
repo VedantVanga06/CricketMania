@@ -65,23 +65,25 @@ class TournamentManager {
 
       final a = map[f.teamAId]!;
       final b = map[f.teamBId]!;
+      final ballsA = f.wicketsA == 10 ? state.overs * 6 : f.ballsA;
+      final ballsB = f.wicketsB == 10 ? state.overs * 6 : f.ballsB;
       a.played++;
       b.played++;
       a.runsFor += f.scoreA ?? 0;
-      a.ballsFaced += max(1, f.ballsA ?? state.overs * 6);
+      a.ballsFaced += max(1, ballsA ?? state.overs * 6);
       a.runsAgainst += f.scoreB ?? 0;
-      a.ballsBowled += max(1, f.ballsB ?? state.overs * 6);
+      a.ballsBowled += max(1, ballsB ?? state.overs * 6);
 
       b.runsFor += f.scoreB ?? 0;
-      b.ballsFaced += max(1, f.ballsB ?? state.overs * 6);
+      b.ballsFaced += max(1, ballsB ?? state.overs * 6);
       b.runsAgainst += f.scoreA ?? 0;
-      b.ballsBowled += max(1, f.ballsA ?? state.overs * 6);
+      b.ballsBowled += max(1, ballsA ?? state.overs * 6);
 
-      if (f.winnerId == f.teamAId) {
+      if (f.scoreA != f.scoreB && f.winnerId == f.teamAId) {
         a.won++;
         a.points += 2;
         b.lost++;
-      } else if (f.winnerId == f.teamBId) {
+      } else if (f.scoreA != f.scoreB && f.winnerId == f.teamBId) {
         b.won++;
         b.points += 2;
         a.lost++;
@@ -122,6 +124,10 @@ class TournamentManager {
   ) {
     if (fixtureIndex < 0 || fixtureIndex >= state.fixtures.length) return;
     final f = state.fixtures[fixtureIndex];
+    if (f.played ||
+        (f.teamAId != state.playerTeamId && f.teamBId != state.playerTeamId)) {
+      return;
+    }
     f.played = true;
     final isPlayerA = f.teamAId == state.playerTeamId;
     f.scoreA = isPlayerA ? result.playerScore : result.opponentScore;
@@ -137,7 +143,7 @@ class TournamentManager {
     if (result.playerWon) {
       f.winnerId = state.playerTeamId;
     } else if (result.isTie) {
-      f.winnerId = f.teamAId; // Tiebreaker: higher seed / first team
+      f.winnerId = _tieWinner(f);
     } else {
       f.winnerId = isPlayerA ? f.teamBId : f.teamAId;
     }
@@ -256,7 +262,16 @@ class TournamentManager {
     f.scoreB = inn2.totalRuns;
     f.wicketsB = inn2.wickets;
     f.ballsB = inn2.legalBalls;
-    f.winnerId = inn1.totalRuns >= inn2.totalRuns ? f.teamAId : f.teamBId;
+    f.winnerId = inn1.totalRuns == inn2.totalRuns
+        ? _tieWinner(f)
+        : inn1.totalRuns > inn2.totalRuns
+        ? f.teamAId
+        : f.teamBId;
+  }
+
+  static String? _tieWinner(TournamentFixture f) {
+    if (f.stage.startsWith('Group')) return null;
+    return (f.wicketsA ?? 0) <= (f.wicketsB ?? 0) ? f.teamAId : f.teamBId;
   }
 
   static int _oversToBalls(String overs) {

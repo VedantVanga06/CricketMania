@@ -124,7 +124,10 @@ class InningsState {
     // Free hit protects from bowled/caught/lbw/stumped; run-out remains possible.
     final effectiveWicket =
         outcome.isWicket &&
-        (!nextBallIsFreeHit || outcome.dismissalType == DismissalType.runOut);
+        (outcome.dismissalType == DismissalType.runOut ||
+            (!nextBallIsFreeHit &&
+                !isNoBall &&
+                (!isWide || outcome.dismissalType == DismissalType.stumped)));
 
     // Update totals
     totalRuns += sanitizedRuns + sanitizedExtras;
@@ -198,6 +201,7 @@ class InningsState {
         ballAngle: outcome.ballAngle,
         ballDistance: outcome.ballDistance,
         ballApexHeight: outcome.ballApexHeight,
+        fielderIndex: outcome.fielderIndex,
         wasCaught: effectiveWicket && outcome.wasCaught,
         commentary: outcome.commentary,
         isFreeHitDelivery: outcome.isFreeHitDelivery,
@@ -263,11 +267,11 @@ class InningsState {
     }
 
     // End of over check (only on legal delivery)
+    if (!isEndless && legalBalls >= maxBalls) {
+      isComplete = true;
+      return true;
+    }
     if (isLegal && legalBalls % 6 == 0) {
-      if (!isEndless && legalBalls >= maxBalls) {
-        isComplete = true;
-        return true;
-      }
       swapStrike();
       rotateBowler();
       currentOverBalls.clear();

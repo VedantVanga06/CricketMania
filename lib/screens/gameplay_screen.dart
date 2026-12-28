@@ -10,6 +10,7 @@ import '../core/enums.dart';
 import '../core/gameplay/ai_opponent.dart';
 import '../core/gameplay/batting_engine.dart';
 import '../core/gameplay/bowling_engine.dart';
+import '../core/gameplay/delivery_trajectory.dart';
 import '../core/models.dart';
 import '../core/rules/cricket_rules.dart';
 import '../game/cricket_game.dart';
@@ -32,6 +33,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     with WidgetsBindingObserver {
   late final CricketGame _game;
   late final Random _rng;
+  final _audioOwner = Object();
 
   late InningsState _innings1;
   InningsState? _innings2;
@@ -41,6 +43,7 @@ class _GameplayScreenState extends State<GameplayScreen>
   bool _matchFinished = false;
   bool _waitingNextBall = false;
   bool _waitingReady = false;
+  bool _waitingRelease = false;
 
   ShotDirection _selectedDir = ShotDirection.straight;
   DeliveryType _selectedDelivery = DeliveryType.goodLength;
@@ -62,19 +65,27 @@ class _GameplayScreenState extends State<GameplayScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-    widget.store.audio.startAmbience();
+    widget.store.audio.startAmbience(owner: _audioOwner);
 
     _rng = Random(widget.config.seed);
     _setupMatch();
+    if (_isBowlingNow) {
+      _waitingNextBall = true;
+      _commentary = 'Tap the pitch to aim. Then start your run-up.';
+    }
 
     final jersey = _resolveBatterJersey();
     _game = CricketGame(
       stadium: widget.config.stadium,
       pitch: widget.config.pitch,
-      batterJerseyColor: jersey,
-      batterAccentColor: Color(widget.config.playerTeam.accentColorHex),
-      bowlerJerseyColor: Color(widget.config.opponentTeam.primaryColorHex),
-      bowlerAccentColor: Color(widget.config.opponentTeam.accentColorHex),
+      batterJerseyColor: _isBowlingNow
+          ? Color(widget.config.opponentTeam.primaryColorHex)
+          : jersey,
+      batterAccentColor: Color(_activeInnings.battingTeam.accentColorHex),
+      bowlerJerseyColor: _isBowlingNow
+          ? jersey
+          : Color(widget.config.opponentTeam.primaryColorHex),
+      bowlerAccentColor: Color(_activeInnings.bowlingTeam.accentColorHex),
       equippedBatId: widget.store.snapshot.equippedBatId,
       reducedMotion: widget.store.snapshot.settings.reducedMotion,
       timingAssist: widget.store.snapshot.settings.timingAssist,
@@ -83,35 +94,40 @@ class _GameplayScreenState extends State<GameplayScreen>
       onReadyForNextBall: _handleReadyForNextBall,
       onSwingFeedback: _handleSwingFeedback,
       onBallBounce: widget.store.audio.bounce,
+      onBatContact: (outcome) {
+        setState(
+          () => _commentary = outcome.ballApexHeight > 0.22
+              ? 'In the air…'
+              : 'Off the bat.',
+        );
+        if (outcome.timing == TimingRating.early ||
+            outcome.timing == TimingRating.late) {
+          widget.store.audio.edge();
+        } else {
+          widget.store.audio.batHit(
+            perfect: outcome.timing == TimingRating.perfect,
+          );
+        }
+      },
     );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _isBowlingNow || _matchFinished) return;
-      // Show explicit ready-to-bat gate on Rookie or Practice so ball 1 never ambushes!
-      final needsReadyGate =
-          widget.config.difficulty == Difficulty.rookie ||
-          widget.config.mode == GameMode.practice;
-      if (needsReadyGate) {
-        _game.enterReadyState();
-        setState(() {
-          _waitingReady = true;
-          _commentary = 'Tap READY when you are set to face the first ball.';
-        });
-      } else {
-        _launchNextAiDelivery();
-      }
+      _game.enterReadyState();
+      setState(() {
+        _waitingReady = true;
+        _commentary = 'Watch the bounce, then time your shot at the crease.';
+      });
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.detached) {
+    if (state != AppLifecycleState.resumed) {
       if (mounted && !_paused && !_matchFinished) {
         setState(() => _paused = true);
         _game.pauseEngine();
-        widget.store.audio.stopAmbience();
+        widget.store.audio.stopAmbience(owner: _audioOwner);
       }
     }
   }
@@ -119,7 +135,7 @@ class _GameplayScreenState extends State<GameplayScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    widget.store.audio.stopAmbience();
+    widget.store.audio.stopAmbience(owner: _audioOwner);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     SystemChrome.setSystemUIOverlayStyle(CMTheme.darkOverlay);
     super.dispose();
@@ -226,10 +242,11 @@ class _GameplayScreenState extends State<GameplayScreen>
   }
 
   void _confirmReadyAndStart() {
+    if (!_waitingReady || !_game.isLoaded || _paused) return;
     widget.store.audio.tap();
     setState(() {
       _waitingReady = false;
-      _commentary = 'Bowler running in — swing as the ball hits the lime zone!';
+      _commentary = 'Bowler running in. Get ready for the bounce.';
     });
     _launchNextAiDelivery();
   }
@@ -287,9 +304,28 @@ class _GameplayScreenState extends State<GameplayScreen>
 
   void _playerBowlBall() {
     if (_matchFinished || _paused || !_isBowlingNow) return;
-    if (_game.phase != BallPhase.idle) return;
-    widget.store.audio.tap();
+    if (_waitingRelease) {
+      _game.timeBowlingRelease();
+      setState(() {
+        _waitingRelease = false;
+        _commentary = 'Release set.';
+      });
+      return;
+    }
+    if (!_waitingNextBall || !_game.isLoaded || _game.phase != BallPhase.idle) {
+      return;
+    }
+    setState(() {
+      _waitingNextBall = false;
+      _waitingRelease = true;
+      _timingBadge = null;
+      _commentary = 'Tap RELEASE when the marker reaches lime.';
+    });
+    _game.startBowlingRunUp(widget.config.difficulty, _releaseBall);
+  }
 
+  void _releaseBall() {
+    final release = _game.releaseQuality;
     final innings = _activeInnings;
     final plan = BowlingEngine.createDelivery(
       type: _selectedDelivery,
@@ -300,6 +336,7 @@ class _GameplayScreenState extends State<GameplayScreen>
       pitch: widget.config.pitch,
       careerBowlingBonus: widget.store.snapshot.career.bowlingBonus,
       rng: _rng,
+      releaseQuality: release ?? 0.25,
     );
 
     final (shot, dir, timing) = AiOpponent.decideAiShot(
@@ -326,10 +363,30 @@ class _GameplayScreenState extends State<GameplayScreen>
     );
 
     setState(() {
-      _waitingNextBall = false;
-      _timingBadge = null;
+      _waitingRelease = false;
+      _timingBadge = release == null
+          ? 'LATE RELEASE'
+          : release >= 0.75
+          ? 'ON TARGET'
+          : release >= 0.35
+          ? 'GOOD RELEASE'
+          : 'POOR RELEASE';
+      _timingColor = (release ?? 0) >= 0.75 ? CMTheme.lime : CMTheme.gold;
+      final line = BowlingEngine.classifyLine(
+        DeliveryTrajectory.creaseLine(plan.targetX, plan.swingAmount),
+      );
+      final length = plan.length.name.replaceAllMapped(
+        RegExp('[A-Z]'),
+        (m) => ' ${m[0]!.toLowerCase()}',
+      );
+      _commentary =
+          '${plan.speedKph.round()} km/h  ·  $length  ·  ${line.name.replaceAllMapped(RegExp('[A-Z]'), (m) => ' ${m[0]!.toLowerCase()}')}';
     });
-    _game.startPreResolvedDelivery(plan: plan, outcome: outcome);
+    _game.startPreResolvedDelivery(
+      plan: plan,
+      outcome: outcome,
+      released: true,
+    );
   }
 
   void _handleSwingFeedback(TimingRating rating) {
@@ -352,19 +409,16 @@ class _GameplayScreenState extends State<GameplayScreen>
     if (!innings.applyOutcome(outcome)) return;
 
     if (outcome.isWicket) {
-      widget.store.audio.wicket();
+      if (outcome.dismissalType == DismissalType.bowled) {
+        widget.store.audio.stumps();
+      } else {
+        widget.store.audio.wicket();
+      }
     } else if (outcome.isSix) {
       widget.store.audio.six();
     } else if (outcome.isFour) {
       widget.store.audio.boundary();
-    } else if (outcome.runsOffBat > 0) {
-      widget.store.audio.batHit(
-        perfect: outcome.timing == TimingRating.perfect,
-      );
-    } else if (outcome.timing == TimingRating.early ||
-        outcome.timing == TimingRating.late) {
-      widget.store.audio.edge();
-    } else {
+    } else if (outcome.timing == TimingRating.missed) {
       widget.store.audio.dot();
     }
 
@@ -597,7 +651,7 @@ class _GameplayScreenState extends State<GameplayScreen>
   Future<void> _finishMatch() async {
     if (_matchFinished) return;
     _matchFinished = true;
-    widget.store.audio.stopAmbience();
+    widget.store.audio.stopAmbience(owner: _audioOwner);
 
     final c = widget.config;
     final InningsState playerInn;
@@ -702,10 +756,19 @@ class _GameplayScreenState extends State<GameplayScreen>
           ? (c.playerTwoName ?? c.opponentTeam.name)
           : c.opponentTeam.name,
       scenarioId: c.scenarioId,
+      dailyDateKey: c.dailyDateKey,
       tournamentFixtureIndex: c.tournamentFixtureIndex,
       playerBattedFirst: c.playerBatsFirst,
     );
 
+    final snapshot = widget.store.snapshot;
+    final rankBefore = snapshot.career.rank;
+    final personalBest = switch (c.mode) {
+      GameMode.endlessBatting =>
+        playerInn.totalRuns > snapshot.stats.endlessBestScore,
+      GameMode.superOver => playerInn.totalRuns > snapshot.stats.superOverBest,
+      _ => playerInn.highestIndividualScore > snapshot.stats.highestInnings,
+    };
     final unlocked = await widget.store.recordMatchResult(
       summary,
       maxConsecutiveSixes: playerInn.maxConsecutiveSixes,
@@ -724,6 +787,10 @@ class _GameplayScreenState extends State<GameplayScreen>
           innings1: _innings1,
           innings2: _innings2,
           newlyUnlockedAchievements: unlocked,
+          personalBest: personalBest,
+          newCareerRank: snapshot.career.rank != rankBefore
+              ? snapshot.career.rank
+              : null,
         ),
       ),
     );
@@ -735,10 +802,10 @@ class _GameplayScreenState extends State<GameplayScreen>
       _paused = !_paused;
       if (_paused) {
         _game.pauseEngine();
-        widget.store.audio.stopAmbience();
+        widget.store.audio.stopAmbience(owner: _audioOwner);
       } else {
         _game.resumeEngine();
-        widget.store.audio.startAmbience();
+        widget.store.audio.startAmbience(owner: _audioOwner);
       }
     });
   }
@@ -791,7 +858,7 @@ class _GameplayScreenState extends State<GameplayScreen>
                   }
                 },
                 onHorizontalDragEnd: _isBowlingNow ? null : _onSwipeDirection,
-                onTapDown: _isBowlingNow
+                onTapDown: _isBowlingNow && _waitingNextBall
                     ? (details) {
                         final box = context.findRenderObject() as RenderBox?;
                         if (box == null) return;
@@ -799,13 +866,7 @@ class _GameplayScreenState extends State<GameplayScreen>
                         final local = details.localPosition;
                         if (local.dy > s.height * 0.36 &&
                             local.dy < s.height * 0.80) {
-                          final nx =
-                              ((local.dx - s.width * 0.5) / (s.width * 0.160))
-                                  .clamp(-1.05, 1.05);
-                          final ny =
-                              ((local.dy - s.height * 0.42) / (s.height * 0.39))
-                                  .clamp(0.35, 0.95);
-                          setState(() => _game.setBowlingTarget(nx, ny));
+                          setState(() => _game.aimAt(local));
                         }
                       }
                     : null,
@@ -1070,8 +1131,20 @@ class _GameplayScreenState extends State<GameplayScreen>
                                     style: const TextStyle(fontSize: 11),
                                   ),
                                   selected: _selectedDelivery == dt,
-                                  onSelected: (_) =>
-                                      setState(() => _selectedDelivery = dt),
+                                  onSelected: !_waitingNextBall
+                                      ? null
+                                      : (_) => setState(() {
+                                          _selectedDelivery = dt;
+                                          _game.setBowlingTarget(
+                                            _game.bowlingTargetX,
+                                            switch (dt) {
+                                              DeliveryType.yorker => 0.94,
+                                              DeliveryType.bouncer => 0.39,
+                                              DeliveryType.goodLength => 0.68,
+                                              _ => _game.bowlingTargetY,
+                                            },
+                                          );
+                                        }),
                                 ),
                               );
                             }).toList(),
@@ -1080,7 +1153,9 @@ class _GameplayScreenState extends State<GameplayScreen>
                         const SizedBox(height: 8),
                         SportPlayButton(
                           label: _waitingNextBall
-                              ? 'BOWL DELIVERY'
+                              ? 'START RUN-UP'
+                              : _waitingRelease
+                              ? 'RELEASE'
                               : 'DELIVERING...',
                           icon: Icons.sports_baseball_rounded,
                           height: 48,
@@ -1136,36 +1211,7 @@ class _GameplayScreenState extends State<GameplayScreen>
                                   MaterialPageRoute(
                                     builder: (_) => GameplayScreen(
                                       store: widget.store,
-                                      config: MatchConfig(
-                                        matchId:
-                                            'm_${DateTime.now().millisecondsSinceEpoch}',
-                                        mode: widget.config.mode,
-                                        playerTeam: widget.config.playerTeam,
-                                        opponentTeam:
-                                            widget.config.opponentTeam,
-                                        maxOvers: widget.config.maxOvers,
-                                        maxWickets: widget.config.maxWickets,
-                                        difficulty: widget.config.difficulty,
-                                        format: widget.config.format,
-                                        pitch: widget.config.pitch,
-                                        stadium: widget.config.stadium,
-                                        playerBatsFirst:
-                                            widget.config.playerBatsFirst,
-                                        presetTarget:
-                                            widget.config.presetTarget,
-                                        presetBalls: widget.config.presetBalls,
-                                        seed: DateTime.now()
-                                            .millisecondsSinceEpoch,
-                                        scenarioId: widget.config.scenarioId,
-                                        tournamentFixtureIndex: widget
-                                            .config
-                                            .tournamentFixtureIndex,
-                                        isEndless: widget.config.isEndless,
-                                        playerOneName:
-                                            widget.config.playerOneName,
-                                        playerTwoName:
-                                            widget.config.playerTwoName,
-                                      ),
+                                      config: widget.config.newAttempt(),
                                     ),
                                   ),
                                 );
@@ -1175,7 +1221,9 @@ class _GameplayScreenState extends State<GameplayScreen>
                           ),
                           const SizedBox(height: 4),
                           TextButton(
-                            onPressed: () => Navigator.pop(context),
+                            onPressed: () =>
+                                Navigator.of(context)
+                                    .popUntil((r) => r.isFirst),
                             child: Text(
                               'Quit to lobby',
                               style: CMTheme.bodyStyle(

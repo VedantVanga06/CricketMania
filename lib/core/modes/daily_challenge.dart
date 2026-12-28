@@ -51,6 +51,7 @@ class DailyChallengeGenerator {
       presetTarget: target,
       presetBalls: balls,
       seed: seed,
+      dailyDateKey: key,
       titleOverride: 'Daily Challenge • $key',
     );
   }

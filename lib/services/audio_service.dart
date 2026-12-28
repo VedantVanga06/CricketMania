@@ -4,6 +4,11 @@ import 'package:flutter/services.dart';
 class AudioService {
   AudioPlayer? _sfxPlayer;
   AudioPlayer? _ambiencePlayer;
+  Future<void> _ambienceWork = Future.value();
+  bool _wantAmbience = false;
+  Object? _ambienceOwner;
+  bool _disposed = false;
+  int _sfxRequest = 0;
   bool sfxEnabled = true;
   bool ambienceEnabled = true;
   bool hapticsEnabled = true;
@@ -16,42 +21,59 @@ class AudioService {
     sfxEnabled = sfx;
     hapticsEnabled = haptics;
     ambienceEnabled = ambience;
-    if (!ambienceEnabled) {
+    if (!ambienceEnabled || !sfxEnabled) {
       stopAmbience();
     }
+    if (!sfxEnabled) _sfxPlayer?.stop();
   }
 
   AudioPlayer get _player => _sfxPlayer ??= AudioPlayer();
   AudioPlayer get _ambPlayer => _ambiencePlayer ??= AudioPlayer();
 
   Future<void> _play(String file, {double volume = 0.75}) async {
-    if (!sfxEnabled) return;
+    if (_disposed || !sfxEnabled) return;
+    final request = ++_sfxRequest;
     try {
       final p = _player;
       await p.stop();
+      if (_disposed || !sfxEnabled || request != _sfxRequest) return;
       await p.play(AssetSource('audio/$file'), volume: volume);
     } catch (_) {
       // Ignore audio errors on headless/unsupported environments.
     }
   }
 
-  Future<void> startAmbience() async {
-    if (!ambienceEnabled || !sfxEnabled) return;
-    try {
-      final p = _ambPlayer;
-      await p.setReleaseMode(ReleaseMode.loop);
-      await p.play(AssetSource('audio/crowd_ambience.wav'), volume: 0.16);
-    } catch (_) {
-      // Ignore on unsupported environments.
+  Future<void> startAmbience({Object? owner}) {
+    if (_disposed || !ambienceEnabled || !sfxEnabled) {
+      return _ambienceWork;
     }
+    _ambienceOwner = owner;
+    if (_wantAmbience) return _ambienceWork;
+    _wantAmbience = true;
+    return _ambienceWork = _ambienceWork.then((_) async {
+      if (!_wantAmbience || _disposed) return;
+      try {
+        final p = _ambPlayer;
+        await p.setReleaseMode(ReleaseMode.loop);
+        if (!_wantAmbience || _disposed) return;
+        await p.play(AssetSource('audio/crowd_ambience.wav'), volume: 0.16);
+      } catch (_) {
+        // Audio is optional on headless platforms.
+      }
+    });
   }
 
-  Future<void> stopAmbience() async {
-    try {
-      await _ambiencePlayer?.stop();
-    } catch (_) {
-      // Ignore.
-    }
+  Future<void> stopAmbience({Object? owner}) {
+    if (owner != null && _ambienceOwner != owner) return _ambienceWork;
+    _ambienceOwner = null;
+    _wantAmbience = false;
+    return _ambienceWork = _ambienceWork.then((_) async {
+      try {
+        await _ambiencePlayer?.stop();
+      } catch (_) {
+        // Audio is optional on headless platforms.
+      }
+    });
   }
 
   void tap() {
@@ -100,6 +122,11 @@ class AudioService {
     if (hapticsEnabled) HapticFeedback.heavyImpact();
   }
 
+  void stumps() {
+    _play('stumps.wav', volume: 0.92);
+    if (hapticsEnabled) HapticFeedback.heavyImpact();
+  }
+
   void victory() {
     _play('victory.wav', volume: 0.88);
   }
@@ -109,7 +136,9 @@ class AudioService {
   }
 
   void dispose() {
-    _ambiencePlayer?.dispose();
+    if (_disposed) return;
+    _disposed = true;
+    stopAmbience().then((_) => _ambiencePlayer?.dispose());
     _sfxPlayer?.dispose();
   }
 }

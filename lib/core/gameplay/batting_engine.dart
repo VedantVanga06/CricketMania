@@ -2,6 +2,7 @@ import 'dart:math';
 
 import '../enums.dart';
 import '../models.dart';
+import 'delivery_trajectory.dart';
 import 'fielding_sim.dart';
 
 /// Real-time skill-based batting outcome calculator.
@@ -37,7 +38,8 @@ class BattingEngine {
     required Random rng,
   }) {
     // Handle wide delivery left alone or chased
-    if (delivery.isWide && timing == TimingRating.missed) {
+    if (delivery.isWide &&
+        (timing != TimingRating.perfect || shotType == ShotType.defensive)) {
       return DeliveryOutcome(
         runsOffBat: 0,
         extraType: ExtraType.wide,
@@ -56,9 +58,7 @@ class BattingEngine {
       );
     }
 
-    final extraType = delivery.isNoBall
-        ? ExtraType.noBall
-        : (delivery.isWide ? ExtraType.wide : ExtraType.none);
+    final extraType = delivery.isNoBall ? ExtraType.noBall : ExtraType.none;
     final extraRuns = extraType == ExtraType.none ? 0 : 1;
 
     final effectiveBatting = (batter.batting + careerBattingBonus * 1.2).clamp(
@@ -75,37 +75,13 @@ class BattingEngine {
         ? 0.07
         : (pitch == PitchType.spinning && delivery.type.isSpin ? -0.05 : 0.0);
 
-    // Missed ball -> forgiving on Rookie so newcomers aren't ambushed on ball 1
+    final protected = isFreeHit || delivery.isNoBall;
     if (timing == TimingRating.missed) {
-      final onStumps =
-          delivery.line == DeliveryLine.offStump ||
-          delivery.line == DeliveryLine.middle ||
-          delivery.line == DeliveryLine.legStump;
-      final baseWicket = difficulty == Difficulty.rookie
-          ? 0.16
-          : (difficulty == Difficulty.pro ? 0.32 : 0.42);
-      final wicketChance = onStumps
-          ? (baseWicket +
-                    (delivery.length == DeliveryLength.yorker ? 0.14 : 0.0) +
-                    difficulty.aiSkill * 0.18 -
-                    batterEdge * 0.12)
-                .clamp(0.14, 0.78)
-          : (delivery.type.isSpin ? 0.10 : 0.04);
-
-      if (!isFreeHit && rng.nextDouble() < wicketChance) {
-        final dType = delivery.type.isSpin && !onStumps
-            ? DismissalType.stumped
-            : (delivery.length == DeliveryLength.goodLength &&
-                      delivery.line == DeliveryLine.middle &&
-                      rng.nextDouble() < 0.35
-                  ? DismissalType.lbw
-                  : DismissalType.bowled);
+      if (!protected && DeliveryTrajectory.hitsStumps(delivery)) {
         return DeliveryOutcome(
           runsOffBat: 0,
-          extraType: extraType,
-          extraRuns: extraRuns,
           isWicket: true,
-          dismissalType: dType,
+          dismissalType: DismissalType.bowled,
           timing: timing,
           shotType: shotType,
           shotDirection: direction,
@@ -113,14 +89,9 @@ class BattingEngine {
           deliveryLength: delivery.length,
           deliveryLine: delivery.line,
           ballAngle: 0,
-          ballDistance: 0.05,
-          ballApexHeight: 0.05,
-          commentary: dType == DismissalType.bowled
-              ? 'BOWLED! Timber! Right through the gate!'
-              : (dType == DismissalType.lbw
-                    ? 'OUT! Trapped in front — LBW!'
-                    : 'STUMPED! Sharp glovework!'),
-          isFreeHitDelivery: isFreeHit,
+          ballDistance: 0,
+          ballApexHeight: 0,
+          commentary: 'BOWLED! Through the gate.',
         );
       }
 
@@ -153,16 +124,16 @@ class BattingEngine {
 
     final shotPowerFactor = switch (shotType) {
       ShotType.defensive => 0.28,
-      ShotType.grounded => 0.72,
-      ShotType.lofted => 1.06,
+      ShotType.grounded => 0.77,
+      ShotType.lofted => 0.89,
     };
 
     final quality =
         (timingScore +
-                suit * 0.20 +
+                suit * 0.27 +
                 batterEdge * 0.16 +
                 pitchBonus +
-                (rng.nextDouble() - 0.5) * 0.18)
+                (rng.nextDouble() - 0.5) * 0.10)
             .clamp(0.05, 1.30);
 
     // Direction scatter based on timing
@@ -179,39 +150,23 @@ class BattingEngine {
     final apexHeight = shotType == ShotType.lofted
         ? (0.48 + quality * 0.42).clamp(0.28, 0.98)
         : (shotType == ShotType.grounded
-              ? (0.06 + (timing == TimingRating.early ? 0.26 : 0.06))
+              ? (0.05 +
+                    (timing == TimingRating.early || timing == TimingRating.late
+                        ? 0.23
+                        : 0.02))
               : 0.04);
 
-    // Check defensive safety
     if (shotType == ShotType.defensive) {
-      final safeEdge =
-          timing == TimingRating.early || timing == TimingRating.late
-          ? 0.08 + (1.0 - suit) * 0.08
-          : 0.01;
-      if (!isFreeHit && rng.nextDouble() < safeEdge) {
-        return DeliveryOutcome(
-          runsOffBat: 0,
-          extraType: extraType,
-          extraRuns: extraRuns,
-          isWicket: true,
-          dismissalType: DismissalType.caught,
-          wasCaught: true,
-          timing: timing,
-          shotType: shotType,
-          shotDirection: direction,
-          deliveryType: delivery.type,
-          deliveryLength: delivery.length,
-          deliveryLine: delivery.line,
-          ballAngle: ballAngle,
-          ballDistance: 0.22,
-          ballApexHeight: 0.28,
-          commentary: 'Edged and taken! Soft dismissal.',
-          isFreeHitDelivery: isFreeHit,
-        );
-      }
-      final runs = timing == TimingRating.perfect && rng.nextDouble() < 0.42
-          ? 1
-          : 0;
+      final field = FieldingSim.evaluateHit(
+        angle: ballAngle,
+        distance: rawDistance,
+        apexHeight: apexHeight,
+        difficulty: difficulty,
+        shotType: shotType,
+        rng: rng,
+        canBeCaught: false,
+      );
+      final runs = timing == TimingRating.perfect ? min(1, field.runs) : 0;
       return DeliveryOutcome(
         runsOffBat: runs,
         extraType: extraType,
@@ -223,11 +178,12 @@ class BattingEngine {
         deliveryLength: delivery.length,
         deliveryLine: delivery.line,
         ballAngle: ballAngle,
-        ballDistance: runs == 1 ? 0.34 : 0.16,
-        ballApexHeight: 0.05,
+        ballDistance: field.interceptDistance,
+        ballApexHeight: apexHeight,
+        fielderIndex: field.nearestFielderIndex,
         commentary: runs == 1
-            ? 'Soft hands, sneaks a quick single!'
-            : 'Solid defence. Dot ball.',
+            ? 'Soft hands into the gap. One run.'
+            : 'Blocked. Dot ball.',
         isFreeHitDelivery: isFreeHit,
       );
     }
@@ -240,14 +196,11 @@ class BattingEngine {
       difficulty: difficulty,
       shotType: shotType,
       rng: rng,
+      canBeCaught: !protected,
+      attackRun: shotType == ShotType.lofted && timing == TimingRating.good,
     );
 
-    // Clean six!
-    if (shotType == ShotType.lofted &&
-        rawDistance >= 1.03 &&
-        timing != TimingRating.early &&
-        timing != TimingRating.late &&
-        !fieldEval.isCaught) {
+    if (fieldEval.runs == 6) {
       return DeliveryOutcome(
         runsOffBat: 6,
         extraType: extraType,
@@ -267,7 +220,7 @@ class BattingEngine {
     }
 
     // Caught out!
-    if (!isFreeHit && fieldEval.isCaught) {
+    if (fieldEval.isCaught) {
       return DeliveryOutcome(
         runsOffBat: 0,
         extraType: extraType,
@@ -283,6 +236,7 @@ class BattingEngine {
         deliveryLine: delivery.line,
         ballAngle: ballAngle,
         ballDistance: fieldEval.interceptDistance,
+        fielderIndex: fieldEval.nearestFielderIndex,
         ballApexHeight: apexHeight,
         commentary: shotType == ShotType.lofted
             ? 'In the air... and CAUGHT in the deep!'
@@ -311,30 +265,6 @@ class BattingEngine {
       );
     }
 
-    // Occasional run-out on tight mistimed 2s
-    if (fieldEval.runs == 2 &&
-        timing != TimingRating.perfect &&
-        rng.nextDouble() < 0.04 + difficulty.aiSkill * 0.04) {
-      return DeliveryOutcome(
-        runsOffBat: 1,
-        extraType: extraType,
-        extraRuns: extraRuns,
-        isWicket: true,
-        dismissalType: DismissalType.runOut,
-        timing: timing,
-        shotType: shotType,
-        shotDirection: direction,
-        deliveryType: delivery.type,
-        deliveryLength: delivery.length,
-        deliveryLine: delivery.line,
-        ballAngle: ballAngle,
-        ballDistance: fieldEval.interceptDistance,
-        ballApexHeight: apexHeight,
-        commentary: 'Direct hit! RUN OUT going for the second!',
-        isFreeHitDelivery: isFreeHit,
-      );
-    }
-
     final runs = fieldEval.runs;
     final comment = switch (runs) {
       0 =>
@@ -351,6 +281,8 @@ class BattingEngine {
       runsOffBat: runs,
       extraType: extraType,
       extraRuns: extraRuns,
+      isWicket: fieldEval.isRunOut,
+      dismissalType: fieldEval.isRunOut ? DismissalType.runOut : null,
       timing: timing,
       shotType: shotType,
       shotDirection: direction,
@@ -359,8 +291,11 @@ class BattingEngine {
       deliveryLine: delivery.line,
       ballAngle: ballAngle,
       ballDistance: fieldEval.interceptDistance,
+      fielderIndex: fieldEval.nearestFielderIndex,
       ballApexHeight: apexHeight,
-      commentary: comment,
+      commentary: fieldEval.isRunOut
+          ? 'Direct hit! Run out going for two.'
+          : comment,
       isFreeHitDelivery: isFreeHit,
     );
   }
@@ -374,7 +309,7 @@ class BattingEngine {
     var score = 0.0;
     if (delivery.length == DeliveryLength.yorker) {
       if (shotType == ShotType.defensive) score += 0.45;
-      if (shotType == ShotType.lofted) score -= 0.40;
+      if (shotType == ShotType.lofted) score -= 0.60;
     } else if (delivery.length == DeliveryLength.bouncer ||
         delivery.length == DeliveryLength.short) {
       if (direction == ShotDirection.pull ||
@@ -382,7 +317,7 @@ class BattingEngine {
           direction == ShotDirection.cut) {
         score += 0.45;
       } else if (direction == ShotDirection.straight) {
-        score -= 0.2;
+        score -= 0.32;
       }
     } else if (delivery.length == DeliveryLength.full) {
       if (direction == ShotDirection.straight ||

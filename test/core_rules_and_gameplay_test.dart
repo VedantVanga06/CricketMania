@@ -9,6 +9,7 @@ import 'package:cricketmania/core/enums.dart';
 import 'package:cricketmania/core/gameplay/ai_opponent.dart';
 import 'package:cricketmania/core/gameplay/batting_engine.dart';
 import 'package:cricketmania/core/gameplay/bowling_engine.dart';
+import 'package:cricketmania/core/gameplay/delivery_trajectory.dart';
 import 'package:cricketmania/core/gameplay/fielding_sim.dart';
 import 'package:cricketmania/core/models.dart';
 import 'package:cricketmania/core/modes/career_manager.dart';
@@ -52,6 +53,174 @@ DeliveryOutcome _makeOutcome({
 }
 
 void main() {
+  test(
+    'equipment eligibility is enforced before persisting a selection',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = GameStore();
+      await store.init();
+      await store.equipBat('bat_gold');
+      await store.equipBat('jersey_team');
+      expect(store.snapshot.equippedBatId, 'bat_classic');
+      store.snapshot.career.xp = 1500;
+      await store.equipBat('bat_gold');
+      expect((await PersistenceService().load()).equippedBatId, 'bat_gold');
+      store.dispose();
+    },
+  );
+  test('a preset chase ends on its exact ball limit', () {
+    final innings = InningsState(
+      battingTeam: TeamsData.all[0],
+      bowlingTeam: TeamsData.all[1],
+      maxBalls: 5,
+      maxWickets: 2,
+      targetRuns: 20,
+    );
+    innings.applyOutcome(_makeOutcome(extra: ExtraType.wide, extraRuns: 1));
+    for (var i = 0; i < 5; i++) {
+      expect(innings.applyOutcome(_makeOutcome()), isTrue);
+    }
+    expect(innings.isComplete, isTrue);
+    expect(innings.totalRuns, 1);
+    expect(innings.applyOutcome(_makeOutcome(runs: 6)), isFalse);
+  });
+
+  test(
+    'no-ball itself shields the stumps and keeps the following free hit',
+    () {
+      final innings = InningsState(
+        battingTeam: TeamsData.all[0],
+        bowlingTeam: TeamsData.all[1],
+        maxBalls: 6,
+        maxWickets: 2,
+      );
+      innings.applyOutcome(
+        _makeOutcome(
+          extra: ExtraType.noBall,
+          extraRuns: 1,
+          isWicket: true,
+          dismissalType: DismissalType.bowled,
+        ),
+      );
+      expect(innings.wickets, 0);
+      expect(innings.legalBalls, 0);
+      expect(innings.nextBallIsFreeHit, isTrue);
+      innings.applyOutcome(
+        _makeOutcome(isWicket: true, dismissalType: DismissalType.runOut),
+      );
+      expect(innings.wickets, 1);
+      expect(innings.currentBowlerStats.wickets, 0);
+      expect(innings.nextBallIsFreeHit, isFalse);
+    },
+  );
+
+  test('bounce, swing, crease classification and release share one plan', () {
+    DeliveryPlan plan(double release) => BowlingEngine.createDelivery(
+      type: DeliveryType.inswing,
+      targetX: 0.42,
+      targetY: 0.92,
+      bowler: TeamsData.all[1].players[5],
+      difficulty: Difficulty.legend,
+      pitch: PitchType.balanced,
+      careerBowlingBonus: 0,
+      rng: Random(18),
+      releaseQuality: release,
+    );
+    final accurate = plan(1);
+    final rushed = plan(0);
+    expect(accurate.isNoBall, isFalse);
+    expect(rushed.isNoBall, isTrue);
+    expect(
+      (accurate.targetX - 0.42).abs(),
+      lessThan((rushed.targetX - 0.42).abs()),
+    );
+    final bounce = DeliveryTrajectory.sample(
+      accurate,
+      DeliveryTrajectory.bounceTime(accurate),
+    );
+    expect(bounce.$1, closeTo(accurate.targetX, 1e-6));
+    expect(bounce.$2, closeTo(accurate.targetY, 1e-6));
+    expect(bounce.$3, closeTo(0, 1e-6));
+    final contact = DeliveryTrajectory.sample(
+      accurate,
+      DeliveryTrajectory.contactTime,
+    );
+    expect(BowlingEngine.classifyLine(contact.$1), accurate.line);
+    expect(DeliveryTrajectory.hitsStumps(accurate), isFalse);
+  });
+
+  test('fielders cannot catch identical hits when placed too far away', () {
+    FieldingEval shot(double angle) => FieldingSim.evaluateHit(
+      angle: angle,
+      distance: 0.88,
+      apexHeight: 0.8,
+      shotType: ShotType.lofted,
+      difficulty: Difficulty.legend,
+      rng: Random(6),
+    );
+    expect(shot(-0.32).isCaught, isTrue);
+    expect(shot(pi).isCaught, isFalse);
+  });
+
+  test(
+    'daily retries retain the assigned day, target and delivery sequence seed',
+    () {
+      final challenge = DailyChallengeGenerator.forDate(DateTime(2026, 12, 27));
+      final retry = challenge.newAttempt();
+      expect(retry.matchId, isNot(challenge.matchId));
+      expect(retry.dailyDateKey, '2026-12-27');
+      expect(retry.seed, challenge.seed);
+      expect(retry.presetTarget, challenge.presetTarget);
+      expect(retry.titleOverride, challenge.titleOverride);
+    },
+  );
+
+  test(
+    'all-out NRR and saved equal scores use the full quota and shared points',
+    () {
+      final cup = TournamentManager.createNew(
+        playerTeamId: TeamsData.all[0].id,
+        difficulty: Difficulty.pro,
+        overs: 5,
+      );
+      final fixture = cup.fixtures.first
+        ..played = true
+        ..scoreA = 50
+        ..scoreB = 50
+        ..wicketsA = 10
+        ..wicketsB = 2
+        ..ballsA = 20
+        ..ballsB = 30;
+      fixture.winnerId = fixture.teamAId;
+      final row = TournamentManager.calculateStandings(cup)
+          .firstWhere((r) => r.teamId == fixture.teamAId);
+      expect(row.points, 1);
+      expect(row.tied, 1);
+      expect(row.ballsFaced, 30);
+      expect(row.netRunRate, closeTo(0, 1e-6));
+    },
+  );
+
+  test('bowling run-up commits a single release despite repeat taps', () {
+    final game = CricketGame(isBowlingMode: true);
+    var calls = 0;
+    game.startBowlingRunUp(Difficulty.pro, () => calls++);
+    for (var i = 0; i < 75; i++) {
+      game.update(0.01);
+    }
+    game.timeBowlingRelease();
+    final quality = game.releaseQuality;
+    expect(quality, greaterThan(0.9));
+    game.update(0.05);
+    game.timeBowlingRelease();
+    expect(game.releaseQuality, quality);
+    // The match controller moves the game to ball in flight after release.
+    for (var i = 0; i < 22; i++) {
+      if (calls == 0) game.update(0.025);
+    }
+    expect(calls, 1);
+  });
+
   group('CricketRules InningsState', () {
     test('counts 6 legal deliveries per over and rotates strike/bowler', () {
       final inn = InningsState(
@@ -545,16 +714,22 @@ void main() {
           game.update(0.05);
         }
         expect(game.phase, BallPhase.ballInFlight);
-        // Advance close to batting crease and trigger swing
-        for (var i = 0; i < 22; i++) {
-          game.update(0.05);
+        // Press shortly before contact and confirm the swing is queued.
+        while (game.phaseTime < game.flightDuration * 0.81) {
+          game.update(0.01);
         }
         game.triggerShot(ShotType.grounded, ShotDirection.straight);
         // Second rapid tap must be ignored (no duplicate resolution!)
         game.triggerShot(ShotType.lofted, ShotDirection.pull);
+        expect(game.phase, BallPhase.ballInFlight);
+        expect(resolved, isNull);
+        while (game.phase == BallPhase.ballInFlight) {
+          game.update(0.01);
+        }
         expect(game.phase, BallPhase.postHit);
-        expect(resolved, isNotNull);
+        expect(resolved, isNull);
         game.skipCelebration();
+        expect(resolved?.shotDirection, ShotDirection.straight);
         expect(game.phase, BallPhase.idle);
         expect(readyCalls, 1);
       },

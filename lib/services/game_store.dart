@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../core/data/achievements_data.dart';
+import '../core/data/cosmetics_data.dart';
 import '../core/data/teams_data.dart';
 import '../core/enums.dart';
 import '../core/models.dart';
@@ -93,11 +94,23 @@ class GameStore extends ChangeNotifier {
   }
 
   Future<void> equipBat(String id) async {
+    final item = CosmeticsData.byId(id);
+    if (item.id != id ||
+        item.type != CosmeticType.bat ||
+        item.requiredXp > snapshot.career.xp) {
+      return;
+    }
     snapshot.equippedBatId = id;
     await save();
   }
 
   Future<void> equipJersey(String id) async {
+    final item = CosmeticsData.byId(id);
+    if (item.id != id ||
+        item.type != CosmeticType.jersey ||
+        item.requiredXp > snapshot.career.xp) {
+      return;
+    }
     snapshot.equippedJerseyId = id;
     await save();
   }
@@ -140,6 +153,17 @@ class GameStore extends ChangeNotifier {
     int endlessBallsFaced = 0,
   }) async {
     if (result.mode == GameMode.practice) return const [];
+    if (result.mode == GameMode.tournament) {
+      final tournament = snapshot.activeTournament;
+      final index = result.tournamentFixtureIndex;
+      if (tournament == null ||
+          index == null ||
+          index < 0 ||
+          index >= tournament.fixtures.length ||
+          tournament.fixtures[index].played) {
+        return const [];
+      }
+    }
     if (snapshot.processedMatchIds.contains(result.matchId)) {
       return const [];
     }
@@ -209,7 +233,7 @@ class GameStore extends ChangeNotifier {
       final prev = snapshot.chaseStars[result.scenarioId!] ?? 0;
       snapshot.chaseStars[result.scenarioId!] = max(prev, result.starsEarned);
     } else if (result.mode == GameMode.dailyChallenge) {
-      final key = DailyChallengeGenerator.todayKey();
+      final key = result.dailyDateKey ?? DailyChallengeGenerator.todayKey();
       final prev = snapshot.dailyHistory[key];
       snapshot.dailyHistory[key] = DailyChallengeRecord(
         dateKey: key,
@@ -234,14 +258,17 @@ class GameStore extends ChangeNotifier {
     }
 
     // Apply career XP
-    CareerManager.applyMatchResult(snapshot.career, result);
+    final career = snapshot.career;
+    CareerManager.applyMatchResult(career, result);
+    final rankBeforeMedals = career.rank;
 
     // Check achievements
     final unlocked = _evaluateAchievements(result);
     for (final id in unlocked) {
       final def = AchievementsData.all.firstWhere((a) => a.id == id);
-      snapshot.career.xp += def.xpReward;
+      career.xp += def.xpReward;
     }
+    career.skillPoints += (career.rank.index - rankBeforeMedals.index) * 2;
 
     await save();
     return unlocked;

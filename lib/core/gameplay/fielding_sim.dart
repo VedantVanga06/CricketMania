@@ -17,12 +17,14 @@ class FielderPos {
 class FieldingEval {
   final int runs;
   final bool isCaught;
+  final bool isRunOut;
   final double interceptDistance;
   final int nearestFielderIndex;
 
   const FieldingEval({
     required this.runs,
     required this.isCaught,
+    this.isRunOut = false,
     required this.interceptDistance,
     required this.nearestFielderIndex,
   });
@@ -35,11 +37,15 @@ class FieldingSim {
     FielderPos(label: 'Long On', angle: 0.34, radius: 0.88),
     FielderPos(label: 'Extra Cover', angle: -0.78, radius: 0.56),
     FielderPos(label: 'Point', angle: -1.35, radius: 0.48),
-    FielderPos(label: 'Deep Third', angle: -1.72, radius: 0.84),
+    FielderPos(label: 'Deep Third', angle: -1.72, radius: 0.76),
     FielderPos(label: 'Mid Wicket', angle: 0.82, radius: 0.54),
     FielderPos(label: 'Square Leg', angle: 1.38, radius: 0.50),
     FielderPos(label: 'Deep Mid Wkt', angle: 1.12, radius: 0.86),
-    FielderPos(label: 'Fine Leg', angle: 1.75, radius: 0.82),
+    FielderPos(label: 'Fine Leg', angle: 1.75, radius: 0.75),
+  ];
+  static final _locations = [
+    for (final f in defaultField)
+      (sin(f.angle) * f.radius, cos(f.angle) * f.radius),
   ];
 
   static FieldingEval evaluateHit({
@@ -49,113 +55,100 @@ class FieldingSim {
     required Difficulty difficulty,
     required ShotType shotType,
     required Random rng,
+    bool canBeCaught = true,
+    bool attackRun = false,
   }) {
-    var bestIdx = 0;
-    var bestDelta = 999.0;
-    for (var i = 0; i < defaultField.length; i++) {
-      final f = defaultField[i];
-      var dAngle = (f.angle - angle).abs();
-      if (dAngle > pi) dAngle = 2 * pi - dAngle;
-      final dRad = (f.radius - distance).abs();
-      final metric = dAngle * 0.65 + dRad * 0.55;
-      if (metric < bestDelta) {
-        bestDelta = metric;
-        bestIdx = i;
+    final aerial = shotType == ShotType.lofted || apexHeight > 0.22;
+    final flightTime = aerial
+        ? 0.48 + apexHeight * 0.87
+        : (0.91 - distance * 0.38).clamp(0.46, 0.86);
+    final reaction = 0.26 - difficulty.aiSkill * 0.13;
+    final speed = 0.39 + difficulty.aiSkill * 0.25;
+    final x = sin(angle);
+    final y = cos(angle);
+
+    (int, double) nearestAt(double radius) {
+      var index = 0;
+      var gap = double.infinity;
+      for (var i = 0; i < defaultField.length; i++) {
+        final (fx, fy) = _locations[i];
+        final dx = fx - x * radius;
+        final dy = fy - y * radius;
+        final distanceSquared = dx * dx + dy * dy;
+        if (distanceSquared < gap) {
+          index = i;
+          gap = distanceSquared;
+        }
       }
+      return (index, sqrt(gap));
     }
 
-    final fielder = defaultField[bestIdx];
-    var angularGap = (fielder.angle - angle).abs();
-    if (angularGap > pi) angularGap = 2 * pi - angularGap;
-
-    // Catch check for lofted / edged aerial balls
-    if (shotType == ShotType.lofted) {
-      // Cleared the rope cleanly if distance is very high
-      if (distance >= 1.04) {
-        return FieldingEval(
-          runs: 6,
-          isCaught: false,
-          interceptDistance: distance,
-          nearestFielderIndex: bestIdx,
-        );
-      }
-      final proximity = (1.0 - (angularGap / 0.55)).clamp(0.0, 1.0);
-      final heightCatchFactor = apexHeight >= 0.30 && apexHeight <= 0.82
-          ? 1.0
-          : 0.6;
-      final catchProb =
-          (0.10 +
-                  proximity * 0.44 * heightCatchFactor +
-                  difficulty.aiSkill * 0.16)
-              .clamp(0.05, 0.72);
-      if (rng.nextDouble() < catchProb && distance >= 0.38) {
-        return FieldingEval(
-          runs: 0,
-          isCaught: true,
-          interceptDistance: min(0.95, distance),
-          nearestFielderIndex: bestIdx,
-        );
-      }
-    } else if (shotType == ShotType.grounded && apexHeight > 0.22) {
-      // Mistimed aerial grounded shot can be caught inside the ring
-      final catchProb =
-          (0.06 +
-                  (1.0 - min(1.0, angularGap)) * 0.18 +
-                  difficulty.aiSkill * 0.08)
-              .clamp(0.03, 0.34);
-      if (rng.nextDouble() < catchProb) {
-        return FieldingEval(
-          runs: 0,
-          isCaught: true,
-          interceptDistance: min(0.65, distance),
-          nearestFielderIndex: bestIdx,
-        );
-      }
-    }
-
-    // Boundary four if it pierces the gap or races past the rope
-    if (distance >= 0.94 && (angularGap > 0.14 || distance >= 1.08)) {
+    if (aerial && distance >= 1.0) {
       return FieldingEval(
+        runs: 6,
+        isCaught: false,
+        interceptDistance: distance,
+        nearestFielderIndex: -1,
+      );
+    }
+    if (aerial && canBeCaught && distance > 0.25) {
+      final (index, gap) = nearestAt(distance);
+      final margin = min(0.38, (flightTime - reaction) * speed * 0.68) - gap;
+      if (margin >= 0 &&
+          (margin > 0.17 || rng.nextDouble() < 0.42 + margin * 3.1)) {
+        return FieldingEval(
+          runs: 0,
+          isCaught: true,
+          interceptDistance: distance,
+          nearestFielderIndex: index,
+        );
+      }
+    }
+
+    final limit = min(distance, 1.0);
+    var pickup = limit;
+    var (index, gap) = nearestAt(limit);
+    var pickupTime = flightTime + gap / speed;
+    var intercepted = false;
+    if (!aerial) {
+      for (var i = 3; i <= 18; i++) {
+        final radius = limit * i / 18;
+        final t = 1 - sqrt((1 - radius / max(distance, 0.01)).clamp(0.0, 1.0));
+        final ballTime = t * flightTime;
+        final (candidate, separation) = nearestAt(radius);
+        if (separation > max(0, ballTime - reaction) * speed + 0.035) {
+          continue;
+        }
+        index = candidate;
+        pickup = radius;
+        pickupTime = ballTime;
+        intercepted = true;
+        break;
+      }
+    }
+
+    if (distance >= 1.0 && !intercepted) {
+      return const FieldingEval(
         runs: 4,
         isCaught: false,
-        interceptDistance: max(1.0, distance),
-        nearestFielderIndex: bestIdx,
+        interceptDistance: 1,
+        nearestFielderIndex: -1,
       );
     }
 
-    // Ground fielding running outcomes
-    if (distance < 0.24) {
-      return FieldingEval(
-        runs: 0,
-        isCaught: false,
-        interceptDistance: distance,
-        nearestFielderIndex: bestIdx,
-      );
-    }
-    if (distance < 0.46) {
-      final runs = angularGap < 0.16 && difficulty != Difficulty.rookie ? 0 : 1;
-      return FieldingEval(
-        runs: runs,
-        isCaught: false,
-        interceptDistance: distance,
-        nearestFielderIndex: bestIdx,
-      );
-    }
-    if (distance < 0.76) {
-      final runs = angularGap > 0.22 ? 2 : 1;
-      return FieldingEval(
-        runs: runs,
-        isCaught: false,
-        interceptDistance: min(0.84, distance),
-        nearestFielderIndex: bestIdx,
-      );
-    }
-    final runs = angularGap > 0.28 ? 3 : 2;
+    final returnTime = pickupTime + 0.26 + pickup * 0.77;
+    final runs = pickup < 0.23 ? 0 : (returnTime / 0.86).floor().clamp(0, 3);
+    final runOut =
+        attackRun &&
+        runs == 1 &&
+        returnTime >= 1.63 &&
+        (difficulty == Difficulty.expert || difficulty == Difficulty.legend);
     return FieldingEval(
       runs: runs,
       isCaught: false,
-      interceptDistance: min(0.95, distance),
-      nearestFielderIndex: bestIdx,
+      isRunOut: runOut,
+      interceptDistance: pickup,
+      nearestFielderIndex: index,
     );
   }
 }

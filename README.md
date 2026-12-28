@@ -2,14 +2,14 @@
 
 **CricketMania** is a lightweight, offline-first, skill-based 2D arcade cricket game built with **Flutter** and the **Flame** 2D game engine.
 
-- **Version:** `1.0.0+1`
+- **Version:** `4.0.0+4` (Stadium Edition)
 - **Application ID:** `com.vedant.cricketmania`
 - **Primary Platform:** Android (with Web support)
 - **Privacy:** 100% offline, zero ads, zero tracking, zero in-app purchases, zero accounts.
 
 ## Features
 
-- **Real-time 2D Arcade Gameplay (Flame):** Behind-the-batsman elevated perspective with animated bowler run-up, swing/spin flight paths, pitch bounce, shrinking timing ring, dynamic bat swing, ball trail, fielders chasing hits, broken stumps, and particle bursts.
+- **Real-time 2D Arcade Gameplay (Flame):** Watch each delivery bounce and time your shot at the crease. Aim into gaps, or line up a delivery and time the release. Reach determines fielding interceptions and the same pitch projection drives the ball, markings and players.
 - **9 Playable Game Modes:**
   1. **Quick Match** (1, 2, 5, 10, or 20 overs; Batting-only or Full Match with playable bowling)
   2. **Super Over** (6 legal balls, 2 wickets max)
@@ -31,14 +31,14 @@
 - **Flutter 3.47.7 / Dart 3.13.5**
 - **Flame 1.38.2** (2D game loop & procedural rendering)
 - **SharedPreferences 2.5.6** (versioned local persistence)
-- **audioplayers 6.8.1** (12 lightweight synthesized original WAV SFX)
+- **audioplayers 6.8.1** (bundled synthesized effects and stadium ambience)
 - **share_plus 13.3.1** (native Android sharing)
 
 ## Project Structure
 
 ```
 lib/
-  app/         # MaterialApp root & dark navy/orange/green/gold theme
+  app/         # MaterialApp root & charcoal-lime Stadium Edition theme
   core/        # Pure-Dart, UI-independent game logic
     data/      # Teams, 32 Chase scenarios, 28 achievements, cosmetics
     gameplay/  # BattingEngine, BowlingEngine, FieldingSim, AiOpponent
@@ -48,7 +48,7 @@ lib/
   screens/     # All 20 Flutter UI screens
   services/    # GameStore, PersistenceService, AudioService, ShareService
   widgets/     # Reusable scoreboard, badge & chip widgets
-assets/audio/  # 12 original synthesized 16 kHz mono WAV sound effects
+assets/audio/  # Original synthesized effects and ambience
 tool/          # Pure-Dart procedural audio & launcher icon generator
 test/          # Unit tests, balance simulation tests & widget tests
 docs/          # Architecture, gameplay, progress, test & release reports
@@ -67,7 +67,6 @@ To build signed Android release APKs:
 
 ```bash
 flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64
-flutter build apk --release
 ```
 
 ## Release Signing (Without Secrets)
@@ -81,6 +80,8 @@ Release builds read signing credentials from `android/key.properties` (strictly 
 - [Development Progress](docs/DEVELOPMENT_PROGRESS.md)
 - [Test Report](docs/TEST_REPORT.md)
 - [Release Report](docs/RELEASE_REPORT.md)
+- [V4 Independent Audit](docs/V4_AUDIT.md)
+- [V4 Release Report](docs/V4_RELEASE_REPORT.md)
 - [Changelog](CHANGELOG.md)
 
 ## Privacy
@@ -89,5 +90,5 @@ All gameplay data (profiles, career XP, records, tournament state, settings) is 
 
 ## Known Limitations
 
-- Verified through automated unit, balance-simulation, and widget tests plus release APK build/signing verification. No physical Android device was connected during the build session, so live on-device touch/FPS testing should be performed when sideloading.
+- Phone touch ergonomics, speaker mix and sustained frame pacing require Android hardware testing. The headless visual captures use a desktop engine at phone dimensions.
 - Online multiplayer and global leaderboards are intentionally outside Version 1.0 scope.

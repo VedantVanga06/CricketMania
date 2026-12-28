@@ -18,6 +18,8 @@ class ResultScreen extends StatelessWidget {
   final InningsState innings1;
   final InningsState? innings2;
   final List<String> newlyUnlockedAchievements;
+  final bool personalBest;
+  final CareerRank? newCareerRank;
 
   const ResultScreen({
     super.key,
@@ -27,6 +29,8 @@ class ResultScreen extends StatelessWidget {
     required this.innings1,
     this.innings2,
     this.newlyUnlockedAchievements = const [],
+    this.personalBest = false,
+    this.newCareerRank,
   });
 
   @override
@@ -45,8 +49,7 @@ class ResultScreen extends StatelessWidget {
               padding: const EdgeInsets.all(22),
               decoration: BoxDecoration(
                 color: CMTheme.surface,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: accent, width: 2),
+                border: Border(top: BorderSide(color: accent, width: 3)),
               ),
               child: Column(
                 children: [
@@ -57,17 +60,13 @@ class ResultScreen extends StatelessWidget {
                               ? Icons.handshake
                               : Icons.sports_cricket),
                     color: accent,
-                    size: 56,
+                    size: 38,
                   ),
                   const SizedBox(height: 10),
                   Text(
                     result.headline,
                     textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w900,
-                      color: accent,
-                    ),
+                    style: CMTheme.displayStyle(size: 44, color: accent),
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -78,6 +77,19 @@ class ResultScreen extends StatelessWidget {
                       color: CMTheme.textMuted,
                     ),
                   ),
+                  if (personalBest || newCareerRank != null) ...[
+                    const SizedBox(height: 9),
+                    if (personalBest)
+                      Text(
+                        'PERSONAL BEST',
+                        style: CMTheme.labelStyle(color: CMTheme.lime),
+                      ),
+                    if (newCareerRank != null)
+                      Text(
+                        'PROMOTED TO ${newCareerRank!.label.toUpperCase()}',
+                        style: CMTheme.labelStyle(color: CMTheme.gold),
+                      ),
+                  ],
                   if (result.starsEarned > 0) ...[
                     const SizedBox(height: 10),
                     Row(
@@ -226,42 +238,23 @@ class ResultScreen extends StatelessWidget {
             ],
 
             const SizedBox(height: 18),
-            ElevatedButton.icon(
-              icon: const Icon(Icons.replay),
-              label: const Text('PLAY AGAIN'),
-              onPressed: () {
-                store.audio.tap();
-                Navigator.pushReplacement(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => GameplayScreen(
-                      store: store,
-                      config: MatchConfig(
-                        matchId: 'm_${DateTime.now().millisecondsSinceEpoch}',
-                        mode: config.mode,
-                        playerTeam: config.playerTeam,
-                        opponentTeam: config.opponentTeam,
-                        maxOvers: config.maxOvers,
-                        maxWickets: config.maxWickets,
-                        difficulty: config.difficulty,
-                        format: config.format,
-                        pitch: config.pitch,
-                        stadium: config.stadium,
-                        playerBatsFirst: config.playerBatsFirst,
-                        presetTarget: config.presetTarget,
-                        presetBalls: config.presetBalls,
-                        seed: DateTime.now().millisecondsSinceEpoch,
-                        scenarioId: config.scenarioId,
-                        tournamentFixtureIndex: config.tournamentFixtureIndex,
-                        isEndless: config.isEndless,
-                        playerOneName: config.playerOneName,
-                        playerTwoName: config.playerTwoName,
+            if (config.mode != GameMode.tournament)
+              ElevatedButton.icon(
+                icon: const Icon(Icons.replay),
+                label: const Text('PLAY AGAIN'),
+                onPressed: () {
+                  store.audio.tap();
+                  Navigator.pushReplacement(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => GameplayScreen(
+                        store: store,
+                        config: config.newAttempt(),
                       ),
                     ),
-                  ),
-                );
-              },
-            ),
+                  );
+                },
+              ),
             const SizedBox(height: 10),
             Row(
               children: [
@@ -292,6 +285,12 @@ class ResultScreen extends StatelessWidget {
                 ),
               ],
             ),
+            if (config.mode == GameMode.tournament)
+              ElevatedButton.icon(
+                onPressed: () => Navigator.pop(context),
+                icon: const Icon(Icons.emoji_events_outlined),
+                label: const Text('BACK TO CUP'),
+              ),
             const SizedBox(height: 10),
             TextButton(
               onPressed: () =>

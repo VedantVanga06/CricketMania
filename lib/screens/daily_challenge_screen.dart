@@ -160,7 +160,7 @@ class DailyChallengeScreen extends StatelessWidget {
                                     MaterialPageRoute(
                                       builder: (_) => GameplayScreen(
                                         store: store,
-                                        config: config,
+                                        config: config.newAttempt(),
                                       ),
                                     ),
                                   );
